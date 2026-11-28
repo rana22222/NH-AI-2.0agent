@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import 'shared_list.dart';
 import 'warehouse_order.dart';
 import 'web_studio.dart';
 
@@ -202,6 +203,15 @@ class _DocScannerPageState extends State<DocScannerPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const SharedListPage()),
+            ),
+            icon: const Icon(Icons.groups_outlined),
+            label: const Text('শেয়ার্ড মূল তালিকা (সবাই দেখবে)'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(
               context,
