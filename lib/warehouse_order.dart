@@ -311,7 +311,7 @@ class _WarehouseOrderPageState extends State<WarehouseOrderPage> {
       localeId: 'bn-BD',
       listenFor: const Duration(seconds: 20),
       pauseFor: const Duration(seconds: 3),
-      onResult: (stt.SpeechRecognitionResult r) {
+      onResult: (r) {
         if (!r.finalResult) return;
         setState(() => _listening = false);
         _addByVoice(r.recognizedWords);
