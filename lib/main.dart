@@ -104,12 +104,30 @@ class _AgentHomeState extends State<AgentHome> {
     } catch (_) {}
   }
 
+  // Stops any reply that is still being spoken.
+  Future<void> _stopSpeaking() async {
+    try {
+      await _tts.stop();
+    } catch (_) {}
+  }
+
+  // Removes markdown symbols so the voice does not read them out.
+  String _cleanForSpeech(String s) {
+    return s
+        .replaceAll(RegExp(r'[*#_`~>|]'), '')
+        .replaceAll(RegExp(r'^\s*[-•]\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
   Future<void> _toggleListen() async {
     if (_listening) {
       await _speech.stop();
       setState(() => _listening = false);
       return;
     }
+    // Stop the voice reply first so the microphone does not hear it.
+    await _stopSpeaking();
     final bool ok = await _speech.initialize();
     if (!ok) {
       _snack('মাইক্রোফোন চালু করা যাচ্ছে না। অনুমতি দিন।');
@@ -187,6 +205,7 @@ class _AgentHomeState extends State<AgentHome> {
 }
 
   void _submit(String raw) {
+    _stopSpeaking();
     final String text = raw.trim();
     final File? image = _attachment;
     if (text.isEmpty && image == null) return;
@@ -363,7 +382,7 @@ class _AgentHomeState extends State<AgentHome> {
     final String short = result.length > 120 ? '${result.substring(0, 120)}…' : result;
     NotifyService.show(plan.id, 'NHAI Agent: কাজ শেষ', short);
     if (_speakReplies) {
-      _tts.speak(result);
+      _tts.speak(_cleanForSpeech(result));
     }
   }
 
@@ -500,7 +519,10 @@ class _AgentHomeState extends State<AgentHome> {
                 icon: Icon(_listening ? Icons.mic : Icons.mic_none, color: _listening ? kWarn : null),
               ),
               IconButton(
-                onPressed: () => setState(() => _speakReplies = !_speakReplies),
+                onPressed: () {
+                  setState(() => _speakReplies = !_speakReplies);
+                  if (!_speakReplies) _stopSpeaking();
+                },
                 tooltip: 'উত্তর শোনানো',
                 icon: Icon(_speakReplies ? Icons.volume_up_outlined : Icons.volume_off_outlined),
               ),
