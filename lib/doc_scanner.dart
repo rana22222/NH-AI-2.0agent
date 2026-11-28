@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import 'warehouse_order.dart';
 import 'web_studio.dart';
 
 const Color _kBg = Color(0xFF07080D);
@@ -208,6 +209,15 @@ class _DocScannerPageState extends State<DocScannerPage> {
             ),
             icon: const Icon(Icons.travel_explore_outlined),
             label: const Text('ওয়েব অটোমেশন (রেকর্ড ও রিপ্লে)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const WarehouseOrderPage()),
+            ),
+            icon: const Icon(Icons.inventory_2_outlined),
+            label: const Text('ওয়্যার হাউস অর্ডার (ছবি থেকে প্রিন্ট)'),
           ),
           const SizedBox(height: 14),
           const Text(
