@@ -32,7 +32,6 @@ const Map<String, String> _titles = {
   'DINV': 'Daily Invoice',
 };
 
-// Section number -> label, in display order (Consumable last).
 const List<int> _sectionOrder = [1, 2, 3, 4, 5, 6, 7, 8, 0];
 const Map<int, String> _sectionLabel = {
   1: 'Section 1: Boxit, Woking',
@@ -283,8 +282,11 @@ class _SharedListPageState extends State<SharedListPage> {
     } catch (_) {}
   }
 
-  Future<void> _mark86(ShItem it) async {
-    if (_eighty.any((Item86 x) => x.name == it.name && x.brand == it.brand && x.grp == it.grp)) {
+  bool _is86(String name, String brand) => _eighty.any((Item86 x) => x.name == name && x.brand == brand);
+
+  // Marks any master item as 86 for today (used from the 86 page search and long-press).
+  Future<void> _mark86Master(MItem m) async {
+    if (_is86(m.name, m.brand)) {
       _snack('Already 86 today');
       return;
     }
@@ -292,16 +294,28 @@ class _SharedListPageState extends State<SharedListPage> {
       final http.Response res = await http.post(
         _rest('wh_86'),
         headers: _h,
-        body: jsonEncode({'grp': it.grp, 'section': it.brand, 'section_no': it.sectionNo, 'name': it.name, 'code': it.code, 'marked_on': _todayIso()}),
+        body: jsonEncode({'grp': 'ALL', 'section': m.brand, 'section_no': m.sectionNo, 'name': m.name, 'code': m.code, 'marked_on': _todayIso()}),
       );
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
-      _snack('Marked 86');
+      _snack('Marked 86: ${m.name}');
       await _load86();
     } catch (e) {
       _snack('Could not mark 86: $e');
     }
   }
 
+  // Search box to pick any item to mark as 86.
+  Future<void> _add86FromSearch() async {
+    final MItem? picked = await showModalBottomSheet<MItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: _kSurface,
+      builder: (BuildContext ctx) => _ItemPickSheet(items: _master),
+    );
+    if (picked != null) await _mark86Master(picked);
+  }
+
+  // Opens an 86 item again: it is removed from today's 86 list.
   Future<void> _open86(Item86 x) async {
     setState(() => _eighty.removeWhere((Item86 e) => e.id == x.id));
     try {
@@ -318,17 +332,7 @@ class _SharedListPageState extends State<SharedListPage> {
 
   bool _isOrderDay(int sectionNo) => _daysOf(sectionNo).split(',').contains(_todayWeekday());
 
-  int? _todaySection() {
-    for (final int s in _sectionOrder) {
-      if (_isOrderDay(s)) return s;
-    }
-    return null;
-  }
-
-  List<MItem> _itemsForPage() {
-    if (_page == 'RL') return _master;
-    return _master;
-  }
+  List<MItem> get _itemsForPage => _master;
 
   List<ShItem> get _rows => _items.where((ShItem i) => i.grp == _grp).toList();
 
@@ -580,21 +584,23 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   Widget _itemTile(MItem m) {
+    final bool is86 = _is86(m.name, m.brand);
     return ListTile(
       dense: true,
-      title: Text(m.name),
+      title: Text(m.name, style: TextStyle(color: is86 ? _kAlarm : null)),
       subtitle: Text(
-        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${m.brand}',
-        style: const TextStyle(color: _kMuted, fontSize: 12),
+        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${m.brand}${is86 ? '  \u2022  86' : ''}',
+        style: TextStyle(color: is86 ? _kAlarm : _kMuted, fontSize: 12),
       ),
       trailing: const Icon(Icons.add_circle_outline, color: _kAccent),
       onTap: () => _pickMaster(m),
+      onLongPress: () => _mark86Master(m),
     );
   }
 
   Widget _itemsTab() {
     final String q = _q.toLowerCase();
-    final List<MItem> all = _itemsForPage();
+    final List<MItem> all = _itemsForPage;
     if (q.isNotEmpty || _page == 'RL') {
       final List<MItem> hits = all.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q)).take(200).toList();
       return ListView(children: [
@@ -650,8 +656,15 @@ class _SharedListPageState extends State<SharedListPage> {
     ]);
   }
 
+  int? _todaySection() {
+    for (final int s in _sectionOrder) {
+      if (_isOrderDay(s)) return s;
+    }
+    return null;
+  }
+
   Widget _orderRow(ShItem it) {
-    final bool is86 = _eighty.any((Item86 x) => x.name == it.name && x.brand == it.brand && x.grp == it.grp);
+    final bool is86 = _is86(it.name, it.brand);
     return Container(
       key: ValueKey<String>(it.id),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -674,7 +687,7 @@ class _SharedListPageState extends State<SharedListPage> {
               IconButton(
                 tooltip: 'Mark 86 today',
                 icon: const Icon(Icons.block, color: _kAlarm),
-                onPressed: is86 ? null : () => _mark86(it),
+                onPressed: is86 ? null : () => _mark86Master(MItem(name: it.name, code: it.code, unit: it.unit, sectionNo: it.sectionNo, brand: it.brand)),
               ),
               IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline, color: _kMuted), onPressed: () => _delete(it)),
             ],
@@ -825,49 +838,57 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   Widget _eightySixBody() {
-    if (_eighty.isEmpty) {
-      return const Center(child: Text('No 86 items today', style: TextStyle(color: _kMuted)));
-    }
-    return ListView(
-      padding: const EdgeInsets.all(12),
+    return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Text('Date: ${_todayIso()} (${_todayWeekday()})', style: const TextStyle(color: _kMuted)),
-        ),
-        for (final Item86 x in _eighty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF2A0B0B),
-              border: Border.all(color: _kAlarm, width: 2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.block, color: _kAlarm),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
-                      Text(
-                        '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${_titles[x.grp] ?? x.grp} \u2022 ${x.brand}',
-                        style: const TextStyle(color: _kMuted, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: _kAccent, foregroundColor: _kBg),
-                  onPressed: () => _open86(x),
-                  child: const Text('Open'),
-                ),
-              ],
-            ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Date: ${_todayIso()} (${_todayWeekday()})  \u2022  ${_eighty.length} items', style: const TextStyle(color: _kMuted)),
           ),
+        ),
+        Expanded(
+          child: _eighty.isEmpty
+              ? const Center(child: Text('No 86 items today.\nTap + Add 86 to mark an item.', textAlign: TextAlign.center, style: TextStyle(color: _kMuted)))
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
+                  children: [
+                    for (final Item86 x in _eighty)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2A0B0B),
+                          border: Border.all(color: _kAlarm, width: 2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.block, color: _kAlarm),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
+                                  Text(
+                                    '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${x.brand}',
+                                    style: const TextStyle(color: _kMuted, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: _kAccent, foregroundColor: _kBg),
+                              onPressed: () => _open86(x),
+                              child: const Text('Open'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
       ],
     );
   }
@@ -899,6 +920,15 @@ class _SharedListPageState extends State<SharedListPage> {
           if (_isGroup) IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _shareText),
         ],
       ),
+      floatingActionButton: _page == '86'
+          ? FloatingActionButton.extended(
+              backgroundColor: _kAlarm,
+              foregroundColor: Colors.white,
+              onPressed: _add86FromSearch,
+              icon: const Icon(Icons.block),
+              label: const Text('Add 86'),
+            )
+          : null,
       drawer: Drawer(
         backgroundColor: _kSurface,
         child: SafeArea(
@@ -934,6 +964,66 @@ class _SharedListPageState extends State<SharedListPage> {
         ),
       ),
       body: body,
+    );
+  }
+}
+
+// Searchable list of master items, returns the chosen one.
+class _ItemPickSheet extends StatefulWidget {
+  const _ItemPickSheet({required this.items});
+  final List<MItem> items;
+
+  @override
+  State<_ItemPickSheet> createState() => _ItemPickSheetState();
+}
+
+class _ItemPickSheetState extends State<_ItemPickSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final String q = _q.toLowerCase();
+    final List<MItem> hits = widget.items.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q)).take(200).toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(left: 12, right: 12, top: 12, bottom: MediaQuery.of(context).viewInsets.bottom + 12),
+        child: SizedBox(
+          height: 480,
+          child: Column(
+            children: [
+              TextField(
+                autofocus: true,
+                onChanged: (String v) => setState(() => _q = v.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Search item to mark 86',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: hits.length,
+                  itemBuilder: (BuildContext c, int i) {
+                    final MItem m = hits[i];
+                    return ListTile(
+                      dense: true,
+                      title: Text(m.name),
+                      subtitle: Text(
+                        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${m.brand}',
+                        style: const TextStyle(color: _kMuted, fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.block, color: _kAlarm),
+                      onTap: () => Navigator.pop(context, m),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
