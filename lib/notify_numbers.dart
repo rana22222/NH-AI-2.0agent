@@ -13,6 +13,9 @@ const Color _kAlarm = Color(0xFFFF3B3B);
 const String _sbHost = 'gvoicmokqsewhuvrkigx.supabase.co';
 const String _sbKey = 'sb_publishable_URSism9kAh5hde-DAikIfw_FvwNlUih';
 
+// Bahrain numbers: country code 973 followed by 8 digits.
+const String _bhCode = '973';
+
 Map<String, String> get _h => {
       'apikey': _sbKey,
       'Content-Type': 'application/json',
@@ -73,13 +76,22 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
     }
   }
 
+  // Accepts 8 local digits or the full 973XXXXXXXX form, and returns 973XXXXXXXX.
+  String? _normalizeBahrain(String input) {
+    String d = input.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.startsWith('00')) d = d.substring(2);
+    if (d.length == 8) d = '$_bhCode$d';
+    if (!d.startsWith(_bhCode) || d.length != 11) return null;
+    return d;
+  }
+
   Future<void> _add() async {
     final TextEditingController labelCtrl = TextEditingController();
     final TextEditingController phoneCtrl = TextEditingController();
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Add WhatsApp number'),
+        title: const Text('Add Bahrain WhatsApp number'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -92,8 +104,8 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
               controller: phoneCtrl,
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(
-                labelText: 'Number with country code',
-                hintText: '8801XXXXXXXXX',
+                labelText: 'Bahrain number',
+                hintText: '973XXXXXXXX or 8 digits',
               ),
             ),
           ],
@@ -105,9 +117,9 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
       ),
     );
     if (ok != true) return;
-    final String phone = phoneCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (phone.length < 8) {
-      _snack('Enter a valid number with country code');
+    final String? phone = _normalizeBahrain(phoneCtrl.text);
+    if (phone == null) {
+      _snack('Enter a Bahrain number: 8 digits, or 973 followed by 8 digits');
       return;
     }
     try {
@@ -144,7 +156,7 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('Delete this number?'),
-        content: Text('${n.label.isEmpty ? '' : '${n.label}  '}${n.phone}'),
+        content: Text('${n.label.isEmpty ? '' : '${n.label}  '}+${n.phone}'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
@@ -166,7 +178,7 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _kBg,
-      appBar: AppBar(backgroundColor: _kBg, title: const Text('86 alert numbers')),
+      appBar: AppBar(backgroundColor: _kBg, title: const Text('86 alert numbers (Bahrain)')),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: _kAccent,
         foregroundColor: _kBg,
@@ -182,7 +194,8 @@ class _NotifyNumbersPageState extends State<NotifyNumbersPage> {
             decoration: BoxDecoration(color: _kSurface, border: Border.all(color: _kBorder), borderRadius: BorderRadius.circular(12)),
             child: const Text(
               'When an item is marked 86, a WhatsApp message goes to every number that is switched on here. '
-              'Switch a number off to pause it, or delete it. WhatsApp sending is activated after the WhatsApp connection is set up.',
+              'Numbers are Bahrain numbers (973 + 8 digits). Switch a number off to pause it, or delete it. '
+              'WhatsApp sending is activated after the WhatsApp connection is set up.',
               style: TextStyle(color: _kMuted, fontSize: 13, height: 1.4),
             ),
           ),
