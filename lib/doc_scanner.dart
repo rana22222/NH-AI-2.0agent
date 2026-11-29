@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'ai_command.dart';
 import 'notify_numbers.dart';
+import 'reports.dart';
 import 'roster.dart';
 import 'roster_print.dart';
 import 'shared_list.dart';
@@ -207,6 +208,15 @@ class _DocScannerPageState extends State<DocScannerPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const ReportsPage()),
+            ),
+            icon: const Icon(Icons.bar_chart_outlined),
+            label: const Text('Reports (submissions, 86, pending)'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(
               context,
