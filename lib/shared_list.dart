@@ -9,6 +9,7 @@ const Color _kBg = Color(0xFF07080D);
 const Color _kSurface = Color(0xFF13151E);
 const Color _kBorder = Color(0xFF222636);
 const Color _kMuted = Color(0xFF8A8FA3);
+const Color _kAccent = Color(0xFF36E3C4);
 
 const String _sbHost = 'gvoicmokqsewhuvrkigx.supabase.co';
 const String _sbKey = 'sb_publishable_URSism9kAh5hde-DAikIfw_FvwNlUih';
@@ -37,22 +38,85 @@ const Map<String, String> _kShLabel = {
   'Dessert': 'ডেজার্ট',
 };
 
-Map<String, String> get _sbHeaders => {
+// App section -> section name used in the master item table.
+const Map<String, String> _kMasterOf = {
+  'Hot Bun': 'Hot Bun',
+  'Cold': 'Cold',
+  'Biryani': 'Biryani',
+  'Pizzaro': 'Pizzaro',
+  'Boxit': 'Boxit',
+  'Right Bite': 'Right Bite',
+  'Dessert': 'Luff',
+};
+
+const List<String> _kUnits = [
+  'পিস',
+  'কেজি',
+  'গ্রাম',
+  'লিটার',
+  'মিলি',
+  'প্যাকেট',
+  'রোল',
+  'বোতল',
+];
+
+String _unitFromMaster(String u) {
+  switch (u.toUpperCase()) {
+    case 'KG':
+      return 'কেজি';
+    case 'LTR':
+      return 'লিটার';
+    case 'PKT':
+      return 'প্যাকেট';
+    case 'ROLL':
+      return 'রোল';
+    case 'BTL':
+      return 'বোতল';
+    default:
+      return 'পিস';
+  }
+}
+
+Map<String, String> get _h => {
       'apikey': _sbKey,
       'Content-Type': 'application/json',
       'Prefer': 'return=representation',
     };
 
+Uri _rest(String table, [Map<String, String>? query]) =>
+    Uri.https(_sbHost, '/rest/v1/$table', query);
+
 class ShItem {
-  ShItem({required this.id, required this.name, required this.qty});
+  ShItem({required this.id, required this.section, required this.name, required this.code, required this.unit, required this.qty});
   final String id;
+  final String section;
   final String name;
+  final String code;
+  String unit;
   String qty;
 
   factory ShItem.fromJson(Map<String, dynamic> m) => ShItem(
         id: '${m['id']}',
+        section: '${m['section'] ?? ''}',
         name: '${m['name'] ?? ''}',
+        code: '${m['code'] ?? ''}',
+        unit: '${m['unit'] ?? ''}',
         qty: '${m['qty'] ?? ''}',
+      );
+}
+
+class MItem {
+  MItem({required this.name, required this.code, required this.unit, required this.section});
+  final String name;
+  final String code;
+  final String unit;
+  final String section;
+
+  factory MItem.fromJson(Map<String, dynamic> m) => MItem(
+        name: '${m['name'] ?? ''}',
+        code: '${m['code'] ?? ''}',
+        unit: '${m['unit'] ?? ''}',
+        section: '${m['section'] ?? ''}',
       );
 }
 
@@ -64,23 +128,27 @@ class SharedListPage extends StatefulWidget {
 }
 
 class _SharedListPageState extends State<SharedListPage> {
-  String _sec = 'Warehouse';
   List<ShItem> _items = <ShItem>[];
-  bool _loading = false;
+  List<MItem> _master = <MItem>[];
+  String? _sec;
+  String _q = '';
+  bool _masterBusy = false;
   String _status = 'লোড হচ্ছে…';
   Timer? _timer;
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadItems();
     // Refresh every 15 seconds so other phones' changes appear here.
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _loadItems());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -89,142 +157,90 @@ class _SharedListPageState extends State<SharedListPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Uri _uri({Map<String, String>? query, String? id}) => Uri.https(
-        _sbHost,
-        '/rest/v1/wh_items',
-        {
-          if (id != null) 'id': 'eq.$id',
-          ...?query,
-        },
-      );
-
-  Future<void> _load() async {
-    if (_loading) return;
-    _loading = true;
+  Future<void> _loadItems() async {
     try {
       final http.Response res = await http.get(
-        _uri(query: {'section': 'eq.$_sec', 'select': '*', 'order': 'name.asc'}),
-        headers: _sbHeaders,
+        _rest('wh_items', {'select': '*', 'order': 'section.asc,name.asc'}),
+        headers: _h,
       );
-      if (res.statusCode != 200) {
-        throw Exception('HTTP ${res.statusCode}');
-      }
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
       final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
       if (!mounted) return;
       setState(() {
-        _items = list
-            .map((e) => ShItem.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
-        _status = '${_items.length}টি আইটেম • প্রতি ১৫ সেকেন্ডে নতুন তথ্য';
+        _items = list.map((e) => ShItem.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        _status = 'মোট ${_items.length}টি আইটেম • প্রতি ১৫ সেকেন্ডে নতুন';
       });
     } catch (e) {
       if (mounted) setState(() => _status = 'লোড হয়নি: $e');
+    }
+  }
+
+  Future<void> _loadMaster(String sec) async {
+    setState(() {
+      _masterBusy = true;
+      _master = <MItem>[];
+    });
+    try {
+      final String? ms = _kMasterOf[sec];
+      final Map<String, String> q = {'select': 'name,code,unit,section', 'order': 'name.asc', 'limit': '1000'};
+      if (ms != null) q['section'] = 'eq.$ms';
+      final http.Response res = await http.get(_rest('wh_master', q), headers: _h);
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _master = list.map((e) => MItem.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      });
+    } catch (e) {
+      _snack('মাস্টার তালিকা আনতে সমস্যা: $e');
     } finally {
-      _loading = false;
+      if (mounted) setState(() => _masterBusy = false);
     }
   }
 
-  // Search the master item list (all sections) and add the chosen item to this section.
-  Future<void> _searchMaster() async {
-    final Map<String, dynamic>? picked = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: _kSurface,
-      builder: (BuildContext ctx) => const _MasterSearchSheet(),
-    );
-    if (picked == null) return;
+  void _selectSection(String s) {
+    setState(() {
+      _sec = s;
+      _q = '';
+      _searchCtrl.clear();
+    });
+    _loadMaster(s);
+  }
 
-    final TextEditingController qtyCtrl = TextEditingController();
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text('${picked['name']}'),
-        content: TextField(
-          controller: qtyCtrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: '${picked['unit'] ?? ''} পরিমাণ'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('যোগ')),
-        ],
-      ),
-    );
-    if (ok != true) return;
+  Future<void> _saveItem(String section, String name, String code, String unit, String qty) async {
+    final List<ShItem> same = _items.where((ShItem i) => i.section == section && i.name == name).toList();
     try {
-      final http.Response res = await http.post(
-        _uri(),
-        headers: _sbHeaders,
-        body: jsonEncode({
-          'section': _sec,
-          'name': picked['name'],
-          'code': picked['code'] ?? '',
-          'unit': picked['unit'] ?? '',
-          'qty': qtyCtrl.text.trim(),
-        }),
-      );
+      late final http.Response res;
+      if (same.isNotEmpty) {
+        res = await http.patch(
+          _rest('wh_items', {'id': 'eq.${same.first.id}'}),
+          headers: _h,
+          body: jsonEncode({'qty': qty, 'unit': unit, 'updated_at': DateTime.now().toUtc().toIso8601String()}),
+        );
+      } else {
+        res = await http.post(
+          _rest('wh_items'),
+          headers: _h,
+          body: jsonEncode({'section': section, 'name': name, 'code': code, 'unit': unit, 'qty': qty}),
+        );
+      }
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
       _snack('যোগ হয়েছে');
-      await _load();
+      await _loadItems();
     } catch (e) {
       _snack('যোগ হয়নি: $e');
     }
   }
 
-  Future<void> _add() async {
-    final TextEditingController nameCtrl = TextEditingController();
-    final TextEditingController qtyCtrl = TextEditingController();
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text('${_kShLabel[_sec] ?? _sec}-এ আইটেম যোগ'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'আইটেমের নাম'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: qtyCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'পিস / স্টক'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('যোগ')),
-        ],
-      ),
-    );
-    final String name = nameCtrl.text.trim();
-    final String qty = qtyCtrl.text.trim();
-    if (ok != true || name.isEmpty) return;
-    try {
-      final http.Response res = await http.post(
-        _uri(),
-        headers: _sbHeaders,
-        body: jsonEncode({'section': _sec, 'name': name, 'qty': qty}),
-      );
-      if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
-      _snack('যোগ হয়েছে');
-      await _load();
-    } catch (e) {
-      _snack('যোগ হয়নি: $e');
-    }
-  }
-
-  Future<void> _saveQty(ShItem it, String value) async {
-    it.qty = value;
+  Future<void> _patch(ShItem it, {String? qty, String? unit}) async {
+    final Map<String, dynamic> body = {};
+    if (qty != null) body['qty'] = qty;
+    if (unit != null) body['unit'] = unit;
     try {
       final http.Response res = await http.patch(
-        _uri(id: it.id),
-        headers: _sbHeaders,
-        body: jsonEncode({'qty': value, 'updated_at': DateTime.now().toUtc().toIso8601String()}),
+        _rest('wh_items', {'id': 'eq.${it.id}'}),
+        headers: _h,
+        body: jsonEncode(body),
       );
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -235,12 +251,54 @@ class _SharedListPageState extends State<SharedListPage> {
   Future<void> _delete(ShItem it) async {
     setState(() => _items.remove(it));
     try {
-      final http.Response res = await http.delete(_uri(id: it.id), headers: _sbHeaders);
+      final http.Response res = await http.delete(_rest('wh_items', {'id': 'eq.${it.id}'}), headers: _h);
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
       _snack('মুছতে সমস্যা: $e');
-      await _load();
+      await _loadItems();
     }
+  }
+
+  // Asks for quantity and unit, then saves the item into the open section.
+  Future<void> _pickMaster(MItem m) async {
+    final String sec = _sec!;
+    final TextEditingController qtyCtrl = TextEditingController();
+    String unit = _unitFromMaster(m.unit);
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx2, StateSetter setD) => AlertDialog(
+          title: Text(m.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: qtyCtrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'পরিমাণ'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: unit,
+                decoration: const InputDecoration(labelText: 'একক'),
+                items: [
+                  for (final String u in _kUnits) DropdownMenuItem<String>(value: u, child: Text(u)),
+                ],
+                onChanged: (String? v) => setD(() => unit = v ?? unit),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('যোগ')),
+          ],
+        ),
+      ),
+    );
+    final String qty = qtyCtrl.text.trim();
+    if (ok != true || qty.isEmpty) return;
+    await _saveItem(sec, m.name, m.code, unit, qty);
   }
 
   void _copyForGroup() {
@@ -249,15 +307,44 @@ class _SharedListPageState extends State<SharedListPage> {
       _snack('কপি করার মতো আইটেম নেই');
       return;
     }
-    final StringBuffer buf = StringBuffer('*${_kShLabel[_sec] ?? _sec} order*\n');
-    for (int i = 0; i < rows.length; i++) {
-      buf.writeln('${i + 1}. ${rows[i].name} - ${rows[i].qty}');
+    final StringBuffer buf = StringBuffer();
+    String? last;
+    for (final ShItem r in rows) {
+      if (r.section != last) {
+        buf.writeln('*${_kShLabel[r.section] ?? r.section}*');
+        last = r.section;
+      }
+      buf.writeln('- ${r.name} : ${r.qty} ${r.unit}');
     }
     Clipboard.setData(ClipboardData(text: buf.toString()));
     _snack('কপি হয়েছে, গ্রুপে পেস্ট করুন');
   }
 
-  Widget _row(ShItem it) {
+  Widget _mainList() {
+    if (_items.isEmpty) {
+      return const Center(
+        child: Text('এখনো কোনো আইটেম যোগ হয়নি', style: TextStyle(color: _kMuted)),
+      );
+    }
+    final List<Widget> rows = <Widget>[];
+    String? last;
+    for (final ShItem it in _items) {
+      if (it.section != last) {
+        rows.add(Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+          child: Text(
+            _kShLabel[it.section] ?? it.section,
+            style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w700),
+          ),
+        ));
+        last = it.section;
+      }
+      rows.add(_itemRow(it));
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: rows);
+  }
+
+  Widget _itemRow(ShItem it) {
     return Container(
       key: ValueKey<String>(it.id),
       margin: const EdgeInsets.only(bottom: 8),
@@ -273,16 +360,32 @@ class _SharedListPageState extends State<SharedListPage> {
             child: Text(it.name, style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
           SizedBox(
-            width: 84,
+            width: 70,
             child: TextFormField(
               initialValue: it.qty,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'পিস',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-              onFieldSubmitted: (String v) => _saveQty(it, v),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'পরিমাণ', isDense: true, border: OutlineInputBorder()),
+              onFieldSubmitted: (String v) {
+                it.qty = v;
+                _patch(it, qty: v);
+              },
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 96,
+            child: DropdownButtonFormField<String>(
+              initialValue: _kUnits.contains(it.unit) ? it.unit : null,
+              isDense: true,
+              decoration: const InputDecoration(labelText: 'একক', isDense: true, border: OutlineInputBorder()),
+              items: [
+                for (final String u in _kUnits) DropdownMenuItem<String>(value: u, child: Text(u)),
+              ],
+              onChanged: (String? v) {
+                if (v == null) return;
+                setState(() => it.unit = v);
+                _patch(it, unit: v);
+              },
             ),
           ),
           IconButton(
@@ -295,19 +398,83 @@ class _SharedListPageState extends State<SharedListPage> {
     );
   }
 
+  Widget _sectionPanel() {
+    final String q = _q.toLowerCase();
+    final List<MItem> shown = _master.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q)).toList();
+    return Container(
+      height: 330,
+      decoration: const BoxDecoration(
+        color: _kSurface,
+        border: Border(top: BorderSide(color: _kBorder)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_kShLabel[_sec] ?? _sec} • ${shown.length}টি',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'বন্ধ',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => setState(() => _sec = null),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (String v) => setState(() => _q = v.trim()),
+              decoration: const InputDecoration(
+                hintText: 'আইটেমের নাম লিখুন বা স্ক্রোল করুন',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          if (_masterBusy) const LinearProgressIndicator(),
+          Expanded(
+            child: shown.isEmpty
+                ? const Center(child: Text('কিছু পাওয়া যায়নি', style: TextStyle(color: _kMuted)))
+                : ListView.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (BuildContext c, int i) {
+                      final MItem m = shown[i];
+                      return ListTile(
+                        dense: true,
+                        title: Text(m.name),
+                        subtitle: Text(
+                          '${m.code.isEmpty ? '' : '${m.code} • '}${m.section}',
+                          style: const TextStyle(color: _kMuted, fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.add_circle_outline, color: _kAccent),
+                        onTap: () => _pickMaster(m),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
-        title: const Text('শেয়ার্ড মূল তালিকা'),
+        title: const Text('শেয়ার্ড মূল পেজ'),
         backgroundColor: _kBg,
         actions: [
-          IconButton(
-            tooltip: 'তাজা করুন',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh),
-          ),
+          IconButton(tooltip: 'তাজা করুন', onPressed: _loadItems, icon: const Icon(Icons.refresh)),
         ],
       ),
       body: Column(
@@ -324,13 +491,7 @@ class _SharedListPageState extends State<SharedListPage> {
                     child: ChoiceChip(
                       label: Text(_kShLabel[s] ?? s),
                       selected: _sec == s,
-                      onSelected: (_) {
-                        setState(() {
-                          _sec = s;
-                          _items = <ShItem>[];
-                        });
-                        _load();
-                      },
+                      onSelected: (_) => _selectSection(s),
                     ),
                   ),
               ],
@@ -338,19 +499,10 @@ class _SharedListPageState extends State<SharedListPage> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            child: Row(
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: _searchMaster,
-                  icon: const Icon(Icons.manage_search),
-                  label: const Text('মাস্টার থেকে খুঁজুন'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _add,
-                  icon: const Icon(Icons.add),
-                  label: const Text('নতুন নাম'),
+                Expanded(
+                  child: Text(_status, style: const TextStyle(color: _kMuted, fontSize: 12)),
                 ),
                 FilledButton.icon(
                   onPressed: _copyForGroup,
@@ -360,131 +512,9 @@ class _SharedListPageState extends State<SharedListPage> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(_status, style: const TextStyle(color: _kMuted, fontSize: 12)),
-            ),
-          ),
-          Expanded(
-            child: _items.isEmpty
-                ? const Center(
-                    child: Text('এখনো কোনো আইটেম নেই', style: TextStyle(color: _kMuted)),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                    itemCount: _items.length,
-                    itemBuilder: (BuildContext c, int i) => _row(_items[i]),
-                  ),
-          ),
+          Expanded(child: _mainList()),
+          if (_sec != null) _sectionPanel(),
         ],
-      ),
-    );
-  }
-}
-
-class _MasterSearchSheet extends StatefulWidget {
-  const _MasterSearchSheet();
-
-  @override
-  State<_MasterSearchSheet> createState() => _MasterSearchSheetState();
-}
-
-class _MasterSearchSheetState extends State<_MasterSearchSheet> {
-  final TextEditingController _ctrl = TextEditingController();
-  List<Map<String, dynamic>> _results = <Map<String, dynamic>>[];
-  bool _busy = false;
-  Timer? _debounce;
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String v) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () => _search(v.trim()));
-  }
-
-  Future<void> _search(String q) async {
-    if (q.length < 2) {
-      if (mounted) setState(() => _results = <Map<String, dynamic>>[]);
-      return;
-    }
-    if (mounted) setState(() => _busy = true);
-    try {
-      final http.Response res = await http.get(
-        Uri.https(_sbHost, '/rest/v1/wh_master', {
-          'name': 'ilike.*$q*',
-          'select': 'section,brand,code,name,unit',
-          'order': 'name.asc',
-          'limit': '40',
-        }),
-        headers: _sbHeaders,
-      );
-      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-      final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
-      if (mounted) {
-        setState(() {
-          _results = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _results = <Map<String, dynamic>>[]);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
-        child: SizedBox(
-          height: 480,
-          child: Column(
-            children: [
-              TextField(
-                controller: _ctrl,
-                autofocus: true,
-                onChanged: _onChanged,
-                decoration: const InputDecoration(
-                  hintText: 'আইটেমের নাম লিখুন (কমপক্ষে ২ অক্ষর)',
-                  prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (_busy) const LinearProgressIndicator(),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: _results.length,
-                  itemBuilder: (BuildContext c, int i) {
-                    final Map<String, dynamic> r = _results[i];
-                    return ListTile(
-                      dense: true,
-                      title: Text('${r['name']}'),
-                      subtitle: Text(
-                        '${r['brand'] ?? ''} • ${r['section'] ?? ''}${(r['code'] ?? '').toString().isEmpty ? '' : ' • ${r['code']}'}',
-                        style: const TextStyle(color: _kMuted, fontSize: 12),
-                      ),
-                      onTap: () => Navigator.pop(context, r),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
