@@ -24,15 +24,21 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org org.rana --project-name nh_ai_agent .
           fi
+      - name: Set Android Gradle Plugin compatible with WebKit
+        run: |
+          if [ -f android/settings.gradle ]; then
+            sed -i -E 's/(com\.android\.application" version ")[^"]+(" apply false)/\18.1.1\2/' android/settings.gradle
+          elif [ -f android/build.gradle ]; then
+            sed -i -E 's/(com\.android\.tools\.build:gradle:)[0-9.]+/\18.1.1/' android/build.gradle
+          fi
+          echo 'Android Gradle Plugin configuration:'
+          grep -n 'com.android.application\|com.android.tools.build:gradle' android/settings.gradle android/build.gradle 2>/dev/null || true
       - name: Set Android min SDK to 24
         run: |
           if [ -f android/app/build.gradle ]; then
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle
           elif [ -f android/app/build.gradle.kts ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts
-          else
-            echo 'Android Gradle file not found' >&2
-            exit 1
           fi
       - name: Get dependencies
         run: flutter pub get
@@ -41,7 +47,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name:  h-ai-agent-debug-apk
+          name: nh-ai-agent-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
