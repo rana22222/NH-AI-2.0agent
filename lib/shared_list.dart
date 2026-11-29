@@ -465,7 +465,7 @@ class _SharedListPageState extends State<SharedListPage> {
               if (_page != 'RL') ...[
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: unit,
+                  value: unit,
                   decoration: const InputDecoration(labelText: 'Unit'),
                   items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
                   onChanged: (String? v) => setD(() => unit = v ?? unit),
@@ -839,7 +839,7 @@ class _SharedListPageState extends State<SharedListPage> {
               SizedBox(
                 width: 104,
                 child: DropdownButtonFormField<String>(
-                  initialValue: _units.contains(it.unit) ? it.unit : null,
+                  value: _units.contains(it.unit) ? it.unit : null,
                   isDense: true,
                   decoration: const InputDecoration(labelText: 'Unit', isDense: true, border: OutlineInputBorder()),
                   items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
