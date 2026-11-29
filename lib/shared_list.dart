@@ -34,14 +34,14 @@ const Map<String, String> _titles = {
 
 const List<int> _sectionOrder = [1, 2, 3, 4, 5, 6, 7, 8];
 const Map<int, String> _sectionLabel = {
-  1: 'Section 1',
-  2: 'Section 2',
-  3: 'Section 3',
-  4: 'Section 4',
-  5: 'Section 5',
-  6: 'Section 6',
-  7: 'Section 7',
-  8: 'Section 8',
+  1: 'Section 1: Boxit, Wako',
+  2: 'Section 2: Right Bit, Under500, Daite House',
+  3: 'Section 3: Hotbun, Breakfast',
+  4: 'Section 4: Eetfresh, Prept, Tacos and Burritos',
+  5: 'Section 5: Pizzaro, Luca, Luca Dil',
+  6: 'Section 6: Biryani Pot, Wish Spicy, Spiro',
+  7: 'Section 7: Sushi Counter, Ichiban',
+  8: 'Section 8: Batch Cookies, Luff Mini Donuts',
 };
 
 String _displayBrand(String value) {
