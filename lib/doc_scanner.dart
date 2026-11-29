@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import 'ai_command.dart';
+import 'roster.dart';
 import 'shared_list.dart';
 import 'warehouse_order.dart';
 import 'web_studio.dart';
@@ -204,6 +205,15 @@ class _DocScannerPageState extends State<DocScannerPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const RosterPage()),
+            ),
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: const Text('Weekly roster (who is on duty / off)'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(
               context,
