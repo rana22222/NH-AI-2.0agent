@@ -12,6 +12,7 @@ import 'ai_service.dart';
 import 'notify.dart';
 import 'vision_service.dart';
 import 'youtube_studio.dart';
+import 'weekly_roster.dart';
 
 void main() {
   runApp(const NhAiAgentApp());
@@ -417,6 +418,7 @@ class _AgentHomeState extends State<AgentHome> {
       const YoutubeStudioPage(),
       _buildCategory('ম্যাপ ও অ্যাপ', ['গুগল ম্যাপে ঢাকা খোঁজো', 'ফেসবুক খোলো', 'ক্যালেন্ডার খোলো']),
       const DocScannerPage(),
+      const WeeklyRosterPage(),
     ];
 
     return Scaffold(
@@ -440,6 +442,7 @@ class _AgentHomeState extends State<AgentHome> {
           NavigationDestination(icon: Icon(Icons.play_circle_outline), label: 'ইউটিউব'),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: 'ম্যাপ'),
           NavigationDestination(icon: Icon(Icons.document_scanner_outlined), label: 'স্ক্যান'),
+          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'Roster'),
         ],
       ),
     );
