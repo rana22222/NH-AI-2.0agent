@@ -24,26 +24,38 @@ const List<String> _units = ['Piece', 'Kg', 'Gram', 'Liter', 'Ml', 'Packet', 'Ro
 const List<String> _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const Map<String, String> _titles = {
-  'CK': 'CK Ordering',
-  'WH': 'Warehouse Ordering',
-  'RL': 'Daily Running Low Items',
+  'CK': 'CK Order',
+  'WH': 'Warehouse Order',
+  'RL': 'Running Low',
   '86': '86 Items',
   'INV': 'Invoice',
   'DINV': 'Daily Invoice',
 };
 
-const List<int> _sectionOrder = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+const List<int> _sectionOrder = [1, 2, 3, 4, 5, 6, 7, 8];
 const Map<int, String> _sectionLabel = {
-  1: 'Section 1: Boxit, Woking',
-  2: 'Section 2: Right Bite, Under500, Diet House',
-  3: 'Section 3: Hot Bun, Breakfast',
-  4: 'Section 4: Eetfresh, Prept, Tacos and Burritos',
-  5: 'Section 5: Pizzaro, Luca, Luca Deli',
-  6: 'Section 6: Biryani Pot, Wish Spicy, Spiros',
-  7: 'Section 7: Sushi Counter, Ichiban',
-  8: 'Section 8: Batch Cookies, Luff Mini Donuts',
-  0: 'Consumable',
+  1: 'Section 1',
+  2: 'Section 2',
+  3: 'Section 3',
+  4: 'Section 4',
+  5: 'Section 5',
+  6: 'Section 6',
+  7: 'Section 7',
+  8: 'Section 8',
 };
+
+String _displayBrand(String value) {
+  switch (value.trim().toLowerCase()) {
+    case 'woking': return 'Wako';
+    case 'right bite': return 'Right Bit';
+    case 'diet house': return 'Daite House';
+    case 'hot bun': return 'Hotbun';
+    case 'spiros': return 'Spiro';
+    case 'luca deli': return 'Luca Dil';
+    case 'luff mini donuts': return 'Luff Mini Donut';
+    default: return value;
+  }
+}
 
 String _unitOf(String master) {
   switch (master.toUpperCase()) {
@@ -187,16 +199,17 @@ class _PrintPreviewPage extends StatelessWidget {
 }
 
 class SharedListPage extends StatefulWidget {
-  const SharedListPage({super.key});
+  const SharedListPage({super.key, this.initialPage = 'CK'});
+  final String initialPage;
 
   @override
   State<SharedListPage> createState() => _SharedListPageState();
 }
 
 class _SharedListPageState extends State<SharedListPage> {
-  String _page = 'CK';
-  // null = auto (today's order-day section), '' = all closed, otherwise the section number as text.
-  String? _open;
+  late String _page;
+  int? _selectedSection;
+  String? _selectedBrand;
   String _q = '';
   List<ShItem> _items = <ShItem>[];
   List<MItem> _master = <MItem>[];
@@ -210,6 +223,7 @@ class _SharedListPageState extends State<SharedListPage> {
   @override
   void initState() {
     super.initState();
+    _page = widget.initialPage;
     _loadMaster();
     _refresh();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
@@ -349,37 +363,47 @@ class _SharedListPageState extends State<SharedListPage> {
 
   String _daysOf(int sectionNo) => _sched['$_grp|$sectionNo'] ?? '';
 
-  bool _isOrderDay(int sectionNo) => _daysOf(sectionNo).split(',').contains(_todayWeekday());
-
   List<MItem> get _itemsForPage => _master;
 
   List<ShItem> get _rows => _items.where((ShItem i) => i.grp == _grp).toList();
 
   Future<void> _save(MItem m, String soh, String qty, String unit) async {
-    final List<ShItem> same = _rows.where((ShItem i) => i.brand == m.brand && i.name == m.name).toList();
+    final List<ShItem> same = _rows.where(
+      (ShItem i) => i.sectionNo == m.sectionNo && i.brand == m.brand && i.name == m.name,
+    ).toList();
     try {
       late final http.Response res;
       if (same.isNotEmpty) {
+        final Map<String, dynamic> changes = {'soh': soh};
+        if (_page != 'RL') {
+          changes['qty'] = qty;
+          changes['unit'] = unit;
+        }
         res = await http.patch(
           _rest('wh_items', {'id': 'eq.${same.first.id}'}),
           headers: _h,
-          body: jsonEncode({'soh': soh, 'qty': qty, 'unit': unit}),
+          body: jsonEncode(changes),
         );
       } else {
+        final Map<String, dynamic> payload = {
+          'grp': _grp,
+          'section': m.brand,
+          'section_no': m.sectionNo,
+          'brand': m.brand,
+          'name': m.name,
+          'code': m.code,
+          'soh': soh,
+        };
+        if (_page == 'RL') {
+          payload['unit'] = m.unit;
+        } else {
+          payload['unit'] = unit;
+          payload['qty'] = qty;
+        }
         res = await http.post(
           _rest('wh_items'),
           headers: _h,
-          body: jsonEncode({
-            'grp': _grp,
-            'section': m.brand,
-            'section_no': m.sectionNo,
-            'brand': m.brand,
-            'name': m.name,
-            'code': m.code,
-            'unit': unit,
-            'soh': soh,
-            'qty': qty,
-          }),
+          body: jsonEncode(payload),
         );
       }
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
@@ -438,13 +462,15 @@ class _SharedListPageState extends State<SharedListPage> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Order quantity'),
                 ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: unit,
-                decoration: const InputDecoration(labelText: 'Unit'),
-                items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
-                onChanged: (String? v) => setD(() => unit = v ?? unit),
-              ),
+              if (_page != 'RL') ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: unit,
+                  decoration: const InputDecoration(labelText: 'Unit'),
+                  items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
+                  onChanged: (String? v) => setD(() => unit = v ?? unit),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -458,7 +484,7 @@ class _SharedListPageState extends State<SharedListPage> {
     final String soh = sohCtrl.text.trim();
     final String qty = _hasOrder ? qtyCtrl.text.trim() : '';
     if (soh.isEmpty && qty.isEmpty) return;
-    await _save(m, soh, qty, unit);
+    await _save(m, soh, qty, _page == 'RL' ? m.unit : unit);
   }
 
   Future<void> _setDays(int sectionNo) async {
@@ -608,79 +634,150 @@ class _SharedListPageState extends State<SharedListPage> {
       dense: true,
       title: Text(m.name, style: TextStyle(color: is86 ? _kAlarm : null)),
       subtitle: Text(
-        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${m.brand}${is86 ? '  \u2022  86' : ''}',
+        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${_displayBrand(m.brand)}${is86 ? '  \u2022  86' : ''}',
         style: TextStyle(color: is86 ? _kAlarm : _kMuted, fontSize: 12),
       ),
-      trailing: const Icon(Icons.add_circle_outline, color: _kAccent),
+      trailing: _page == 'RL'
+          ? Text('SOH: ${_savedRowFor(m)?.soh ?? '-'}', style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w700))
+          : const Icon(Icons.add_circle_outline, color: _kAccent),
       onTap: () => _pickMaster(m),
       onLongPress: () => _mark86Master(m),
     );
   }
 
-  Widget _itemsTab() {
-    final String q = _q.toLowerCase();
-    final List<MItem> all = _itemsForPage;
-    if (q.isNotEmpty || _page == 'RL') {
-      final List<MItem> hits = all.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q)).take(200).toList();
-      return ListView(children: [
-        if (hits.isEmpty)
-          const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No items found', style: TextStyle(color: _kMuted)))),
-        for (final MItem m in hits) _itemTile(m),
-      ]);
-    }
-    final int? todaySec = _todaySection();
-    final int? openNow = _open == null ? todaySec : (_open == '' ? null : int.tryParse(_open!));
-    return ListView(children: [
-      for (final int s in _sectionOrder)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: () => setState(() => _open = openNow == s ? '' : '$s'),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+  Widget _browseBack(String title, VoidCallback onTap) => ListTile(
+        leading: const Icon(Icons.arrow_back, color: _kAccent),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        trailing: const Icon(Icons.chevron_right, color: _kMuted),
+        onTap: onTap,
+      );
+
+  Widget _sectionBrandBrowser({
+    required List<MItem> all,
+    required Widget Function(MItem item) itemBuilder,
+    String emptyMessage = 'No items found',
+  }) {
+    if (_selectedSection == null) {
+      return ListView(
+        children: [
+          for (final int section in _sectionOrder)
+            Builder(builder: (BuildContext context) {
+              final List<MItem> sectionItems = all.where((MItem m) => m.sectionNo == section).toList();
+              final int brandCount = sectionItems.map((MItem m) => m.brand).toSet().length;
+              return Card(
                 color: _kSurface,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${_sectionLabel[s]}  (${all.where((MItem m) => m.sectionNo == s).length})',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: _isOrderDay(s) ? _kAccent : null),
-                      ),
-                    ),
-                    if (_daysOf(s).isNotEmpty)
-                      Text(_daysOf(s), style: const TextStyle(color: _kMuted, fontSize: 12)),
-                    IconButton(
-                      tooltip: 'Order days',
-                      icon: const Icon(Icons.event_repeat, size: 20),
-                      onPressed: () => _setDays(s),
-                    ),
-                    Icon(openNow == s ? Icons.expand_less : Icons.expand_more),
-                  ],
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                child: ListTile(
+                  leading: const Icon(Icons.grid_view_rounded, color: _kAccent),
+                  title: Text(_sectionLabel[section] ?? 'Section $section', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                    '$brandCount brands  •  ${sectionItems.length} items${_hasOrder && _daysOf(section).isNotEmpty ? '  •  ${_daysOf(section)}' : ''}',
+                    style: const TextStyle(color: _kMuted),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_hasOrder)
+                        IconButton(
+                          tooltip: 'Order days',
+                          icon: const Icon(Icons.event_repeat, size: 20),
+                          onPressed: () => _setDays(section),
+                        ),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  onTap: () => setState(() { _selectedSection = section; _selectedBrand = null; }),
                 ),
+              );
+            }),
+        ],
+      );
+    }
+
+    final int section = _selectedSection!;
+    final List<MItem> sectionItems = all.where((MItem m) => m.sectionNo == section).toList();
+    if (_selectedBrand == null) {
+      final List<String> brands = sectionItems.map((MItem m) => m.brand).where((String b) => b.trim().isNotEmpty).toSet().toList();
+      return ListView(
+        children: [
+          _browseBack(_sectionLabel[section] ?? 'Section $section', () => setState(() { _selectedSection = null; _selectedBrand = null; })),
+          if (brands.isEmpty)
+            Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(emptyMessage, style: const TextStyle(color: _kMuted)))),
+          for (final String brand in brands)
+            Card(
+              color: _kSurface,
+              margin: const EdgeInsets.fromLTRB(12, 5, 12, 5),
+              child: ListTile(
+                leading: const Icon(Icons.storefront_outlined, color: _kAccent),
+                title: Text(_displayBrand(brand), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${sectionItems.where((MItem m) => m.brand == brand).length} items', style: const TextStyle(color: _kMuted)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => setState(() => _selectedBrand = brand),
               ),
             ),
-            if (openNow == s)
-              for (final String b in all.where((MItem m) => m.sectionNo == s).map((MItem m) => m.brand).toSet())
-                ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-                    child: Text(b, style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w600, fontSize: 13)),
-                  ),
-                  for (final MItem m in all.where((MItem m) => m.sectionNo == s && m.brand == b)) _itemTile(m),
-                ],
-            const Divider(height: 1, color: _kBorder),
-          ],
-        ),
-    ]);
+        ],
+      );
+    }
+
+    final List<MItem> brandItems = sectionItems.where((MItem m) => m.brand == _selectedBrand).toList();
+    return ListView(
+      children: [
+        _browseBack('${_sectionLabel[section] ?? 'Section $section'} / ${_displayBrand(_selectedBrand!)}', () => setState(() => _selectedBrand = null)),
+        if (brandItems.isEmpty)
+          Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(emptyMessage, style: const TextStyle(color: _kMuted)))),
+        for (final MItem item in brandItems) itemBuilder(item),
+      ],
+    );
   }
 
-  int? _todaySection() {
-    for (final int s in _sectionOrder) {
-      if (_isOrderDay(s)) return s;
+  ShItem? _savedRowFor(MItem m) {
+    for (final ShItem row in _rows) {
+      if (row.sectionNo == m.sectionNo && row.brand == m.brand && row.name == m.name) return row;
     }
     return null;
   }
+
+  Widget _runningLowTile(MItem m) {
+    final ShItem? saved = _savedRowFor(m);
+    return Card(
+      color: _kSurface,
+      margin: const EdgeInsets.fromLTRB(12, 3, 12, 6),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                if (m.code.isNotEmpty) Text(m.code, style: const TextStyle(color: _kMuted, fontSize: 12)),
+              ]),
+            ),
+            SizedBox(
+              width: 128,
+              child: TextFormField(
+                key: ValueKey<String>('rl-${m.sectionNo}-${m.brand}-${m.name}-${saved?.soh ?? ''}'),
+                initialValue: saved?.soh ?? '',
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Stock on Hand', isDense: true, border: OutlineInputBorder()),
+                onFieldSubmitted: (String value) => _save(m, value.trim(), '', m.unit),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _itemsTab() {
+    final String q = _q.toLowerCase();
+    final List<MItem> all = _itemsForPage.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q) || m.brand.toLowerCase().contains(q)).toList();
+    return _sectionBrandBrowser(
+      all: all,
+      emptyMessage: 'No items found in this section',
+      itemBuilder: (MItem m) => _page == 'RL' ? _runningLowTile(m) : _itemTile(m),
+    );
+  }
+
 
   Widget _orderRow(ShItem it) {
     final bool is86 = _is86(it.name, it.brand);
@@ -762,94 +859,100 @@ class _SharedListPageState extends State<SharedListPage> {
 
   Widget _orderTab() {
     final List<ShItem> rows = _rows;
-    final List<Widget> out = <Widget>[
-      Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-        child: Text(
-          '${_titles[_page]}\nDate: ${_todayIso()} (${_todayWeekday()})',
-          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4),
+    final List<MItem> orderItems = rows
+        .map((ShItem r) => MItem(name: r.name, code: r.code, unit: r.unit, sectionNo: r.sectionNo, brand: r.brand))
+        .toList();
+    return Column(
+      children: [
+        Expanded(
+          child: _sectionBrandBrowser(
+            all: orderItems,
+            emptyMessage: 'এই ব্র্যান্ডে এখনো কোনো অর্ডার নেই',
+            itemBuilder: (MItem m) {
+              final ShItem row = rows.firstWhere((ShItem r) => r.sectionNo == m.sectionNo && r.brand == m.brand && r.name == m.name);
+              return _orderRow(row);
+            },
+          ),
         ),
-      ),
-    ];
-    if (rows.isEmpty) {
-      out.add(const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: Text('No items yet. Open Items and tap an item to add it.', style: TextStyle(color: _kMuted))),
-      ));
-    }
-    int? lastSec;
-    String? lastBrand;
-    for (final ShItem it in rows) {
-      if (it.sectionNo != lastSec) {
-        out.add(Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-          child: Text(_sectionLabel[it.sectionNo] ?? '', style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w800)),
-        ));
-        lastSec = it.sectionNo;
-        lastBrand = null;
-      }
-      if (it.brand != lastBrand) {
-        out.add(Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
-          child: Text(it.brand, style: const TextStyle(color: _kMuted, fontWeight: FontWeight.w600)),
-        ));
-        lastBrand = it.brand;
-      }
-      out.add(_orderRow(it));
-    }
-    if (rows.isNotEmpty) {
-      out.add(Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                _submittedToday ? 'Submitted today' : 'Not submitted today',
-                style: TextStyle(color: _submittedToday ? _kAccent : _kBad),
-              ),
+        if (rows.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(_submittedToday ? 'Submitted today' : 'Not submitted today',
+                      style: TextStyle(color: _submittedToday ? _kAccent : _kBad)),
+                ),
+                FilledButton.icon(onPressed: _submitToday, icon: const Icon(Icons.task_alt), label: const Text('Submit today')),
+              ],
             ),
-            FilledButton.icon(
-              onPressed: _submitToday,
-              icon: const Icon(Icons.task_alt),
-              label: const Text('Submit today'),
-            ),
-          ],
-        ),
-      ));
-    }
-    return ListView(padding: const EdgeInsets.only(bottom: 16), children: out);
+          ),
+      ],
+    );
   }
 
   Widget _groupBody() {
+    Widget itemsWithSearch() => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (String v) => setState(() => _q = v.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Search item or brand',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            Expanded(child: _itemsTab()),
+          ],
+        );
+    if (!_hasOrder) return itemsWithSearch();
     return DefaultTabController(
       length: 2,
       child: Column(
         children: [
           const TabBar(tabs: [Tab(text: 'Items'), Tab(text: 'Order')]),
+          Expanded(child: TabBarView(children: [itemsWithSearch(), _orderTab()])),
+        ],
+      ),
+    );
+  }
+
+  Widget _eightySixRow(Item86 x) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 3, 12, 7),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A0B0B),
+        border: Border.all(color: _kAlarm, width: 2),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.block, color: _kAlarm),
+          const SizedBox(width: 10),
           Expanded(
-            child: TabBarView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: TextField(
-                        controller: _searchCtrl,
-                        onChanged: (String v) => setState(() => _q = v.trim()),
-                        decoration: const InputDecoration(
-                          hintText: 'Search item name',
-                          prefixIcon: Icon(Icons.search),
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    Expanded(child: _itemsTab()),
-                  ],
-                ),
-                _orderTab(),
+                Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
+                Text('${x.code.isEmpty ? '' : '${x.code} • '}${_displayBrand(x.brand)}', style: const TextStyle(color: _kMuted, fontSize: 12)),
+                const SizedBox(height: 5),
+                Text(x.markedAt == null ? '86 time: unavailable' : '86 since: ${_format86Timestamp(x.markedAt!)}',
+                    style: const TextStyle(color: _kMuted, fontSize: 11)),
+                Text(x.markedAt == null ? 'Elapsed: unavailable' : 'Elapsed: ${_format86Elapsed(DateTime.now().difference(x.markedAt!.toLocal()))}',
+                    style: const TextStyle(color: _kAccent, fontSize: 12, fontWeight: FontWeight.w700)),
               ],
             ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _kAccent, foregroundColor: _kBg),
+            onPressed: () => _open86(x),
+            child: const Text('Open'),
           ),
         ],
       ),
@@ -857,69 +960,27 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   Widget _eightySixBody() {
+    final List<MItem> markedItems = _eighty
+        .map((Item86 x) => MItem(name: x.name, code: x.code, unit: 'Piece', sectionNo: x.sectionNo, brand: x.brand))
+        .toList();
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('Date: ${_todayIso()} (${_todayWeekday()})  \u2022  ${_eighty.length} items', style: const TextStyle(color: _kMuted)),
+            child: Text('Date: ${_todayIso()} (${_todayWeekday()})  •  ${_eighty.length} items', style: const TextStyle(color: _kMuted)),
           ),
         ),
         Expanded(
-          child: _eighty.isEmpty
-              ? const Center(child: Text('No 86 items today.\nTap + Add 86 to mark an item.', textAlign: TextAlign.center, style: TextStyle(color: _kMuted)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
-                  children: [
-                    for (final Item86 x in _eighty)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2A0B0B),
-                          border: Border.all(color: _kAlarm, width: 2),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.block, color: _kAlarm),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
-                                  Text(
-                                    '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${x.brand}',
-                                    style: const TextStyle(color: _kMuted, fontSize: 12),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    x.markedAt == null
-                                        ? '86 time: unavailable'
-                                        : '86 since: ${_format86Timestamp(x.markedAt!)}',
-                                    style: const TextStyle(color: _kMuted, fontSize: 11),
-                                  ),
-                                  Text(
-                                    x.markedAt == null
-                                        ? 'Elapsed: unavailable'
-                                        : 'Elapsed: ${_format86Elapsed(DateTime.now().difference(x.markedAt!.toLocal()))}',
-                                    style: const TextStyle(color: _kAccent, fontSize: 12, fontWeight: FontWeight.w700),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: _kAccent, foregroundColor: _kBg),
-                              onPressed: () => _open86(x),
-                              child: const Text('Open'),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
+          child: _sectionBrandBrowser(
+            all: markedItems,
+            emptyMessage: 'এই সেকশনে এখন কোনো 86 আইটেম নেই',
+            itemBuilder: (MItem m) {
+              final Item86 x = _eighty.firstWhere((Item86 item) => item.sectionNo == m.sectionNo && item.brand == m.brand && item.name == m.name);
+              return _eightySixRow(x);
+            },
+          ),
         ),
       ],
     );
@@ -948,8 +1009,8 @@ class _SharedListPageState extends State<SharedListPage> {
         ),
         title: Text(_titles[_page] ?? ''),
         actions: [
-          if (_isGroup) IconButton(tooltip: 'Print preview', icon: const Icon(Icons.print_outlined), onPressed: _openPrintPreview),
-          if (_isGroup) IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _shareText),
+          if (_page == 'CK' || _page == 'WH') IconButton(tooltip: 'Print preview', icon: const Icon(Icons.print_outlined), onPressed: _openPrintPreview),
+          if (_page == 'CK' || _page == 'WH') IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _shareText),
         ],
       ),
       floatingActionButton: _page == '86'
@@ -970,7 +1031,7 @@ class _SharedListPageState extends State<SharedListPage> {
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Text('Menu', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ),
-              for (final String k in ['CK', 'WH', 'RL', '86', 'INV', 'DINV'])
+              for (final String k in ['CK', 'WH', 'RL', '86'])
                 ListTile(
                   selected: _page == k,
                   selectedColor: k == '86' ? _kAlarm : _kAccent,
@@ -983,7 +1044,8 @@ class _SharedListPageState extends State<SharedListPage> {
                     Navigator.pop(context);
                     setState(() {
                       _page = k;
-                      _open = null;
+                      _selectedSection = null;
+                      _selectedBrand = null;
                       _q = '';
                       _searchCtrl.clear();
                       _submittedToday = false;

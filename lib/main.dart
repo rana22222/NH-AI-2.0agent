@@ -14,7 +14,6 @@ import 'vision_service.dart';
 import 'shared_list.dart';
 import 'roster.dart';
 import 'notify_numbers.dart';
-import 'warehouse_order.dart';
 import 'roster_print.dart';
 import 'ai_command.dart';
 
@@ -659,11 +658,12 @@ class _AgentHomeState extends State<AgentHome> {
         const SizedBox(height: 5),
         const Text('দৈনিক কাজ, আইটেম, 86 এবং টিম ম্যানেজমেন্ট', style: TextStyle(color: kMuted, fontSize: 12)),
         const SizedBox(height: 18),
-        tile('Shared Main List', 'সবাই একই ডাটা দেখবে ও আপডেট করবে', Icons.groups_rounded, const SharedListPage()),
-        tile('86 Items', '86 আইটেম, সঠিক সময় ও লাইভ টাইমার', Icons.block_rounded, const SharedListPage()),
+        tile('CK Order', 'Section → Brand → Items', Icons.shopping_cart_outlined, const SharedListPage(initialPage: 'CK')),
+        tile('Warehouse Order', 'Section → Brand → Items', Icons.warehouse_rounded, const SharedListPage(initialPage: 'WH')),
+        tile('Running Low', 'শুধু Stock on Hand আপডেট', Icons.inventory_2_outlined, const SharedListPage(initialPage: 'RL')),
+        tile('86 Items', 'Section → Brand → Items, live timer', Icons.block_rounded, const SharedListPage(initialPage: '86')),
         tile('Weekly Roster', 'সাপ্তাহিক ডিউটি, অফ এবং AI সাজেশন', Icons.calendar_month_rounded, const RosterPage()),
         tile('86 Alert Numbers', 'ম্যানেজারের অ্যালার্ট নম্বর', Icons.notifications_active_rounded, const NotifyNumbersPage()),
-        tile('Warehouse Order', 'ওয়্যারহাউস অর্ডার তৈরি ও প্রিন্ট', Icons.warehouse_rounded, const WarehouseOrderPage()),
         tile('Roster Print Preview', 'রোস্টার প্রিন্ট বা শেয়ার', Icons.print_rounded, const RosterPrintPage()),
         tile('AI Operations Assistant', 'কথা বলে বা লিখে অর্ডার আপডেট', Icons.smart_toy_rounded, const AiCommandPage()),
         tile('Document Scanner', 'ডকুমেন্ট স্ক্যান করে PDF শেয়ার', Icons.document_scanner_rounded, const DocScannerPage()),
