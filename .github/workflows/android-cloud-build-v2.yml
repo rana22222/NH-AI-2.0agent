@@ -45,28 +45,26 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          candidates=[Path('android/app/build.gradle'),Path('android/app/build.gradle.kts')]
-          p=next((x for x in candidates if x.exists()),None)
-          if p is None:
-              raise SystemExit('Android app Gradle file not found')
-          s=p.read_text()
-          if p.suffix=='.kts':
-              s=re.sub(r'compileSdk\\s*=\\s*\\d+', 'compileSdk = 36', s)
-              s=re.sub(r'minSdk\\s*=\\s*\\d+', 'minSdk = 24', s)
-              if 'compileSdk' not in s: s=s.replace('android {','android {\\n    compileSdk = 36',1)
-              if 'minSdk' not in s: s=s.replace('defaultConfig {','defaultConfig {\\n        minSdk = 24',1)
-          else:
-              s=re.sub(r'compileSdkVersion\\s+\\d+', 'compileSdkVersion 36', s)
-              s=re.sub(r'compileSdk\\s+\\d+', 'compileSdk 36', s)
-              s=re.sub(r'minSdkVersion\\s+\\d+', 'minSdkVersion 24', s)
-              s=re.sub(r'minSdk\\s+\\d+', 'minSdk 24', s)
-              if not re.search(r'compileSdk(?:Version)?\\s+36',s): s=s.replace('android {','android {\\n    compileSdkVersion 36',1)
-              if not re.search(r'minSdk(?:Version)?\\s+24',s): s=s.replace('defaultConfig {','defaultConfig {\\n        minSdkVersion 24',1)
+          p = Path('android/app/build.gradle')
+          if not p.exists():
+              raise SystemExit('android/app/build.gradle was not generated')
+          s = p.read_text()
+          nl = chr(10)
+          s = s.replace('\\n', nl)
+          s = re.sub(r'compileSdkVersion\\s+\\d+', 'compileSdkVersion 36', s)
+          s = re.sub(r'minSdkVersion\\s+\\d+', 'minSdkVersion 24', s)
+          s = re.sub(r'compileSdk\\s*=\\s*\\d+', 'compileSdk = 36', s)
+          s = re.sub(r'minSdk\\s*=\\s*\\d+', 'minSdk = 24', s)
+          if 'compileSdkVersion' not in s and 'compileSdk =' not in s:
+              s = s.replace('android {', 'android {' + nl + '    compileSdkVersion 36', 1)
+          if 'minSdkVersion' not in s and 'minSdk =' not in s:
+              s = s.replace('defaultConfig {', 'defaultConfig {' + nl + '        minSdkVersion 24', 1)
           p.write_text(s)
-          print('Configured',p,'compile SDK 36, min SDK 24')
+          check = p.read_text()
+          if '\\\\n' in check or not re.search(r'compileSdkVersion\\s+36|compileSdk\\s*=\\s*36', check) or not re.search(r'minSdkVersion\\s+24|minSdk\\s*=\\s*24', check):
+              raise SystemExit('Android SDK patch verification failed')
+          print('Verified compile SDK 36 and min SDK 24')
           PY
-          echo 'Effective Android SDK settings:'
-          grep -nE 'compileSdk|minSdk' android/app/build.gradle* || true
       - name: Get dependencies
         run: flutter pub get
       - name: Build debug APK
