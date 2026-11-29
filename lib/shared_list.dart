@@ -116,6 +116,31 @@ class MItem {
       );
 }
 
+class _PrintPreviewPage extends StatelessWidget {
+  const _PrintPreviewPage({required this.title, required this.builder});
+  final String title;
+  final Future<Uint8List> Function() builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _kBg,
+      appBar: AppBar(
+        backgroundColor: _kBg,
+        title: Text('Print preview: $title'),
+      ),
+      body: PdfPreview(
+        build: (PdfPageFormat _) => builder(),
+        canChangeOrientation: false,
+        canChangePageFormat: false,
+        allowPrinting: true,
+        allowSharing: true,
+        pdfFileName: '$title.pdf',
+      ),
+    );
+  }
+}
+
 class SharedListPage extends StatefulWidget {
   const SharedListPage({super.key});
 
@@ -125,6 +150,7 @@ class SharedListPage extends StatefulWidget {
 
 class _SharedListPageState extends State<SharedListPage> {
   String _page = 'CK';
+  // null = auto (today's order-day section), '' = all closed, otherwise the section name.
   String? _open;
   String _q = '';
   List<ShItem> _items = <ShItem>[];
@@ -215,6 +241,14 @@ class _SharedListPageState extends State<SharedListPage> {
   String _daysOf(String section) => _sched['$_grp|$section'] ?? '';
 
   bool _isOrderDay(String section) => _daysOf(section).split(',').contains(_todayWeekday());
+
+  // First section in this group whose order day is today (opened automatically).
+  String? _todaySection(List<String> secs) {
+    for (final String s in secs) {
+      if (_isOrderDay(s)) return s;
+    }
+    return null;
+  }
 
   List<MItem> _itemsForPage() {
     if (_page == 'RL') return _master;
@@ -418,12 +452,17 @@ class _SharedListPageState extends State<SharedListPage> {
     return doc.save();
   }
 
-  Future<void> _print() async {
+  void _openPrintPreview() {
     if (_rows.isEmpty) {
       _snack('Nothing to print');
       return;
     }
-    await Printing.layoutPdf(onLayout: (PdfPageFormat _) => _buildPdf());
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => _PrintPreviewPage(title: _titles[_page] ?? 'Order', builder: _buildPdf),
+      ),
+    );
   }
 
   Future<void> _shareText() async {
@@ -471,13 +510,14 @@ class _SharedListPageState extends State<SharedListPage> {
       ]);
     }
     final List<String> secs = _groupSections[_page] ?? <String>[];
+    final String? openNow = _open == null ? _todaySection(secs) : (_open == '' ? null : _open);
     return ListView(children: [
       for (final String s in secs)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
-              onTap: () => setState(() => _open = _open == s ? null : s),
+              onTap: () => setState(() => _open = openNow == s ? '' : s),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
                 color: _kSurface,
@@ -496,12 +536,12 @@ class _SharedListPageState extends State<SharedListPage> {
                       icon: const Icon(Icons.event_repeat, size: 20),
                       onPressed: () => _setDays(s),
                     ),
-                    Icon(_open == s ? Icons.expand_less : Icons.expand_more),
+                    Icon(openNow == s ? Icons.expand_less : Icons.expand_more),
                   ],
                 ),
               ),
             ),
-            if (_open == s) for (final MItem m in all.where((MItem m) => m.section == s)) _itemTile(m),
+            if (openNow == s) for (final MItem m in all.where((MItem m) => m.section == s)) _itemTile(m),
             const Divider(height: 1, color: _kBorder),
           ],
         ),
@@ -675,7 +715,7 @@ class _SharedListPageState extends State<SharedListPage> {
         ),
         title: Text(_titles[_page] ?? ''),
         actions: [
-          if (_isGroup) IconButton(tooltip: 'Print', icon: const Icon(Icons.print_outlined), onPressed: _print),
+          if (_isGroup) IconButton(tooltip: 'Print preview', icon: const Icon(Icons.print_outlined), onPressed: _openPrintPreview),
           if (_isGroup) IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _shareText),
         ],
       ),
