@@ -11,6 +11,7 @@ const Color _kBorder = Color(0xFF222636);
 const Color _kMuted = Color(0xFF8A8FA3);
 const Color _kAccent = Color(0xFF36E3C4);
 const Color _kOff = Color(0xFFFFB547);
+const Color _kVacation = Color(0xFF7C8CFF);
 
 const String _sbHost = 'gvoicmokqsewhuvrkigx.supabase.co';
 const String _sbKey = 'sb_publishable_URSism9kAh5hde-DAikIfw_FvwNlUih';
@@ -24,8 +25,9 @@ const String _defaultRules =
     '1. Keep every person in the same section, with the same shift times as last week.\n'
     '2. Give each person exactly one OFF day in the week (Mon..Sun).\n'
     '3. Do not give the same OFF day as last week. Rotate the OFF day across the week.\n'
-    '4. Keep PH and V cells as they were last week (do not invent new ones).\n'
-    '5. Use the same time format as last week.';
+    '4. V means the staff member is on VACATION. Keep V exactly as last week for the same days (never change V to OFF or to a time, and never add new V days).\n'
+    '5. Keep PH cells as they were last week (do not invent new ones).\n'
+    '6. Use the same time format as last week.';
 
 Map<String, String> get _h => {
       'apikey': _sbKey,
@@ -49,6 +51,8 @@ class RosterRow {
   final String name;
   final String shift;
   final bool isOff;
+
+  bool get isVacation => shift.trim().toUpperCase() == 'V';
 
   factory RosterRow.fromJson(Map<String, dynamic> m) => RosterRow(
         section: '${m['section'] ?? ''}',
@@ -180,12 +184,14 @@ class _RosterPageState extends State<RosterPage> {
       final List<dynamic> shifts = r['shifts'] as List<dynamic>? ?? <dynamic>[];
       for (int i = 0; i < 7 && i < shifts.length; i++) {
         final String shift = '${shifts[i]}'.trim();
+        final String up = shift.toUpperCase();
         save.add({
           'shift_date': dates[i],
           'section': section,
           'name': name,
-          'shift': shift,
-          'is_off': shift.toUpperCase().contains('OFF'),
+          'shift': up == 'V' ? 'V' : shift,
+          // Vacation (V) is neither an OFF day nor a working shift.
+          'is_off': up.contains('OFF'),
         });
       }
     }
@@ -216,7 +222,7 @@ class _RosterPageState extends State<RosterPage> {
           'This is a weekly staff roster table. Read it carefully. Output ONLY JSON: '
           '{"dates":[7 ISO dates YYYY-MM-DD for the Mon..Sun columns, year 2026],'
           '"rows":[{"section":"section header above the person (e.g. CDPS, DISPATCHER, BOXIT, SUSHI)",'
-          '"name":"person name","shifts":[7 values for Mon..Sun, each either "OFF", "PH", or the time text exactly as written]}]}. '
+          '"name":"person name","shifts":[7 values for Mon..Sun, each either "OFF", "V" (vacation), "PH", or the time text exactly as written]}]}. '
           'Include every person row. Use the section header row that is above them. Do not invent people.';
       final Map<String, dynamic> out = await _gemini([
         {'inlineData': {'mimeType': 'image/jpeg', 'data': base64Encode(bytes)}},
@@ -246,7 +252,7 @@ class _RosterPageState extends State<RosterPage> {
           child: SingleChildScrollView(
             child: TextField(
               controller: rulesCtrl,
-              maxLines: 10,
+              maxLines: 12,
               decoration: const InputDecoration(labelText: 'Rules for AI', border: OutlineInputBorder()),
             ),
           ),
@@ -282,18 +288,19 @@ class _RosterPageState extends State<RosterPage> {
           '${rulesCtrl.text}\n\n'
           'Next week dates (Mon..Sun): ${nextDates.join(', ')}\n'
           'Last week data: ${jsonEncode(weekRows)}\n\n'
-          'Return ONLY JSON: {"dates":[the 7 dates above in order],"rows":[{"section":...,"name":...,"shifts":[7 values for the 7 dates, each "OFF", "PH", "V" or a time text]}]}';
+          'Return ONLY JSON: {"dates":[the 7 dates above in order],"rows":[{"section":...,"name":...,"shifts":[7 values for the 7 dates, each "OFF", "V", "PH" or a time text]}]}';
       final Map<String, dynamic> out = await _gemini([
         {'text': prompt},
       ]);
       final List<dynamic> rows = out['rows'] as List<dynamic>? ?? <dynamic>[];
       final int offCount = rows.where((dynamic r) => r is Map && (r['shifts'] as List<dynamic>? ?? <dynamic>[]).any((dynamic s) => '$s'.toUpperCase().contains('OFF'))).length;
+      final int vacCount = rows.where((dynamic r) => r is Map && (r['shifts'] as List<dynamic>? ?? <dynamic>[]).any((dynamic s) => '$s'.trim().toUpperCase() == 'V')).length;
       if (!mounted) return;
       final bool? confirm = await showDialog<bool>(
         context: context,
         builder: (BuildContext ctx) => AlertDialog(
           title: Text('Next week: ${nextDates.first} to ${nextDates.last}'),
-          content: Text('${rows.length} people drafted. $offCount of them have an OFF day.\n\nSave this roster?'),
+          content: Text('${rows.length} people drafted. $offCount with an OFF day, $vacCount with vacation days.\n\nSave this roster?'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save roster')),
@@ -309,12 +316,14 @@ class _RosterPageState extends State<RosterPage> {
   }
 
   Widget _row(RosterRow r) {
+    final String shownText = r.isVacation ? 'Vacation' : (r.shift.isEmpty ? '-' : r.shift);
+    final Color accent = r.isVacation ? _kVacation : (r.isOff ? _kOff : _kAccent);
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: r.isOff ? const Color(0xFF2A2210) : _kSurface,
-        border: Border.all(color: r.isOff ? _kOff : _kBorder),
+        color: r.isVacation ? const Color(0xFF181A33) : (r.isOff ? const Color(0xFF2A2210) : _kSurface),
+        border: Border.all(color: r.isOff || r.isVacation ? accent : _kBorder),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -328,10 +337,7 @@ class _RosterPageState extends State<RosterPage> {
               ],
             ),
           ),
-          Text(
-            r.shift.isEmpty ? '-' : r.shift,
-            style: TextStyle(fontWeight: FontWeight.w700, color: r.isOff ? _kOff : _kAccent),
-          ),
+          Text(shownText, style: TextStyle(fontWeight: FontWeight.w700, color: accent)),
         ],
       ),
     );
