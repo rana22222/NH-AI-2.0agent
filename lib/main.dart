@@ -11,7 +11,12 @@ import 'doc_scanner.dart';
 import 'ai_service.dart';
 import 'notify.dart';
 import 'vision_service.dart';
-import 'youtube_studio.dart';
+import 'shared_list.dart';
+import 'roster.dart';
+import 'notify_numbers.dart';
+import 'warehouse_order.dart';
+import 'roster_print.dart';
+import 'ai_command.dart';
 
 void main() {
   runApp(const NhAiAgentApp());
@@ -413,10 +418,7 @@ class _AgentHomeState extends State<AgentHome> {
     final List<Widget> pages = <Widget>[
       _buildHome(),
       _buildActivity(),
-      _buildCategory('ইমেইল', ['জিমেইল খোলো', 'ইমেইল সারাংশ দেখাও', 'জরুরি ইমেইলের উত্তর খসড়া করো']),
-      const YoutubeStudioPage(),
-      _buildCategory('ম্যাপ ও অ্যাপ', ['গুগল ম্যাপে ঢাকা খোঁজো', 'ফেসবুক খোলো', 'ক্যালেন্ডার খোলো']),
-      const DocScannerPage(),
+      _buildOperations(),
     ];
 
     return Scaffold(
@@ -434,12 +436,9 @@ class _AgentHomeState extends State<AgentHome> {
         selectedIndex: _tab,
         onDestinationSelected: (int i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'হোম'),
-          NavigationDestination(icon: Icon(Icons.list_alt_outlined), label: 'কার্যকলাপ'),
-          NavigationDestination(icon: Icon(Icons.mail_outline), label: 'ইমেইল'),
-          NavigationDestination(icon: Icon(Icons.play_circle_outline), label: 'ইউটিউব'),
-          NavigationDestination(icon: Icon(Icons.map_outlined), label: 'ম্যাপ'),
-          NavigationDestination(icon: Icon(Icons.document_scanner_outlined), label: 'স্ক্যান'),
+          NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'ড্যাশবোর্ড'),
+          NavigationDestination(icon: Icon(Icons.history_rounded), label: 'রিপোর্ট'),
+          NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'অপারেশন'),
         ],
       ),
     );
@@ -606,7 +605,7 @@ class _AgentHomeState extends State<AgentHome> {
           spacing: 10,
           runSpacing: 10,
           children: [
-            for (final String c in ['ফেসবুক খোলো', 'ইউটিউবে একটা গান চালাও', 'গুগল ম্যাপে ঢাকা খোঁজো'])
+            for (final String c in ['আজকের 86 আইটেম দেখাও', 'ওয়্যারহাউস অর্ডার খুলে দাও', 'সাপ্তাহিক রোস্টার দেখাও'])
               ActionChip(label: Text(c), onPressed: () => _submit(c)),
           ],
         ),
@@ -627,6 +626,48 @@ class _AgentHomeState extends State<AgentHome> {
         const SizedBox(width: 5),
         Text(label, style: const TextStyle(fontSize: 9, letterSpacing: 0.7, fontWeight: FontWeight.w800)),
       ]),
+    );
+  }
+
+  Widget _buildOperations() {
+    Widget tile(String title, String subtitle, IconData icon, Widget page) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: kSurface,
+          border: Border.all(color: kBorder),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          leading: Container(
+            width: 46, height: 46,
+            decoration: BoxDecoration(color: kAccentA.withOpacity(0.14), borderRadius: BorderRadius.circular(14)),
+            child: Icon(icon, color: kAccentB),
+          ),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(subtitle, style: const TextStyle(color: kMuted, fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right, color: kMuted),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page)),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        const Text('কোম্পানি অপারেশন', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 5),
+        const Text('দৈনিক কাজ, আইটেম, 86 এবং টিম ম্যানেজমেন্ট', style: TextStyle(color: kMuted, fontSize: 12)),
+        const SizedBox(height: 18),
+        tile('Shared Main List', 'সবাই একই ডাটা দেখবে ও আপডেট করবে', Icons.groups_rounded, const SharedListPage()),
+        tile('86 Items', '86 আইটেম, সঠিক সময় ও লাইভ টাইমার', Icons.block_rounded, const SharedListPage()),
+        tile('Weekly Roster', 'সাপ্তাহিক ডিউটি, অফ এবং AI সাজেশন', Icons.calendar_month_rounded, const RosterPage()),
+        tile('86 Alert Numbers', 'ম্যানেজারের অ্যালার্ট নম্বর', Icons.notifications_active_rounded, const NotifyNumbersPage()),
+        tile('Warehouse Order', 'ওয়্যারহাউস অর্ডার তৈরি ও প্রিন্ট', Icons.warehouse_rounded, const WarehouseOrderPage()),
+        tile('Roster Print Preview', 'রোস্টার প্রিন্ট বা শেয়ার', Icons.print_rounded, const RosterPrintPage()),
+        tile('AI Operations Assistant', 'কথা বলে বা লিখে অর্ডার আপডেট', Icons.smart_toy_rounded, const AiCommandPage()),
+        tile('Document Scanner', 'ডকুমেন্ট স্ক্যান করে PDF শেয়ার', Icons.document_scanner_rounded, const DocScannerPage()),
+      ],
     );
   }
 
