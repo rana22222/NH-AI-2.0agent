@@ -32,12 +32,19 @@ const Map<String, String> _titles = {
   'DINV': 'Daily Invoice',
 };
 
-const Map<String, List<String>> _groupSections = {
-  'CK': ['Hot Bun', 'Cold', 'Biryani', 'Pizzaro', 'Boxit', 'Right Bite', 'Luff', 'Sushi'],
-  'WH': ['Dispatch', 'Consumable', 'Japang', 'Spiros', 'Luca', 'Luca Deli', 'Batch Cookies', 'Breakfast', 'U500'],
+// Section number -> label, in display order (Consumable last).
+const List<int> _sectionOrder = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+const Map<int, String> _sectionLabel = {
+  1: 'Section 1: Boxit, Woking',
+  2: 'Section 2: Right Bite, Under500, Diet House',
+  3: 'Section 3: Hot Bun, Breakfast',
+  4: 'Section 4: Eetfresh, Prept, Tacos and Burritos',
+  5: 'Section 5: Pizzaro, Luca, Luca Deli',
+  6: 'Section 6: Biryani Pot, Wish Spicy, Spiros',
+  7: 'Section 7: Sushi Counter, Ichiban',
+  8: 'Section 8: Batch Cookies, Luff Mini Donuts',
+  0: 'Consumable',
 };
-
-String _secLabel(String s) => s == 'Luff' ? 'Dessert (Luff)' : s;
 
 String _unitOf(String master) {
   switch (master.toUpperCase()) {
@@ -71,11 +78,14 @@ Map<String, String> get _h => {
 
 Uri _rest(String table, [Map<String, String>? query]) => Uri.https(_sbHost, '/rest/v1/$table', query);
 
+int _int(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+
 class ShItem {
   ShItem({
     required this.id,
     required this.grp,
-    required this.section,
+    required this.sectionNo,
+    required this.brand,
     required this.name,
     required this.code,
     required this.unit,
@@ -84,7 +94,8 @@ class ShItem {
   });
   final String id;
   final String grp;
-  final String section;
+  final int sectionNo;
+  final String brand;
   final String name;
   final String code;
   String unit;
@@ -94,7 +105,8 @@ class ShItem {
   factory ShItem.fromJson(Map<String, dynamic> m) => ShItem(
         id: '${m['id']}',
         grp: '${m['grp'] ?? ''}',
-        section: '${m['section'] ?? ''}',
+        sectionNo: _int(m['section_no']),
+        brand: '${m['brand'] ?? ''}',
         name: '${m['name'] ?? ''}',
         code: '${m['code'] ?? ''}',
         unit: '${m['unit'] ?? ''}',
@@ -104,34 +116,38 @@ class ShItem {
 }
 
 class MItem {
-  MItem({required this.name, required this.code, required this.unit, required this.section});
+  MItem({required this.name, required this.code, required this.unit, required this.sectionNo, required this.brand});
   final String name;
   final String code;
   final String unit;
-  final String section;
+  final int sectionNo;
+  final String brand;
 
   factory MItem.fromJson(Map<String, dynamic> m) => MItem(
         name: '${m['name'] ?? ''}',
         code: '${m['code'] ?? ''}',
         unit: '${m['unit'] ?? ''}',
-        section: '${m['section'] ?? ''}',
+        sectionNo: _int(m['section_no']),
+        brand: '${m['brand'] ?? ''}',
       );
 }
 
 class Item86 {
-  Item86({required this.id, required this.grp, required this.section, required this.name, required this.code});
+  Item86({required this.id, required this.grp, required this.brand, required this.name, required this.code, required this.sectionNo});
   final String id;
   final String grp;
-  final String section;
+  final String brand;
   final String name;
   final String code;
+  final int sectionNo;
 
   factory Item86.fromJson(Map<String, dynamic> m) => Item86(
         id: '${m['id']}',
         grp: '${m['grp'] ?? ''}',
-        section: '${m['section'] ?? ''}',
+        brand: '${m['section'] ?? ''}',
         name: '${m['name'] ?? ''}',
         code: '${m['code'] ?? ''}',
+        sectionNo: _int(m['section_no']),
       );
 }
 
@@ -166,7 +182,7 @@ class SharedListPage extends StatefulWidget {
 
 class _SharedListPageState extends State<SharedListPage> {
   String _page = 'CK';
-  // null = auto (today's order-day section), '' = all closed, otherwise the section name.
+  // null = auto (today's order-day section), '' = all closed, otherwise the section number as text.
   String? _open;
   String _q = '';
   List<ShItem> _items = <ShItem>[];
@@ -208,7 +224,7 @@ class _SharedListPageState extends State<SharedListPage> {
   Future<void> _loadMaster() async {
     try {
       final http.Response res = await http.get(
-        _rest('wh_master', {'select': 'name,code,unit,section', 'order': 'name.asc', 'limit': '1000'}),
+        _rest('wh_master', {'select': 'name,code,unit,section_no,brand', 'order': 'section_no.asc,brand.asc,name.asc', 'limit': '1000'}),
         headers: _h,
       );
       if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
@@ -221,7 +237,7 @@ class _SharedListPageState extends State<SharedListPage> {
 
   Future<void> _loadItems() async {
     try {
-      final http.Response res = await http.get(_rest('wh_items', {'select': '*', 'order': 'section.asc,name.asc'}), headers: _h);
+      final http.Response res = await http.get(_rest('wh_items', {'select': '*', 'order': 'section_no.asc,brand.asc,name.asc'}), headers: _h);
       if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
       final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
       if (mounted) setState(() => _items = list.map((e) => ShItem.fromJson(Map<String, dynamic>.from(e as Map))).toList());
@@ -267,9 +283,8 @@ class _SharedListPageState extends State<SharedListPage> {
     } catch (_) {}
   }
 
-  // Marks an order item as 86 for today.
   Future<void> _mark86(ShItem it) async {
-    if (_eighty.any((Item86 x) => x.name == it.name && x.section == it.section && x.grp == it.grp)) {
+    if (_eighty.any((Item86 x) => x.name == it.name && x.brand == it.brand && x.grp == it.grp)) {
       _snack('Already 86 today');
       return;
     }
@@ -277,7 +292,7 @@ class _SharedListPageState extends State<SharedListPage> {
       final http.Response res = await http.post(
         _rest('wh_86'),
         headers: _h,
-        body: jsonEncode({'grp': it.grp, 'section': it.section, 'name': it.name, 'code': it.code, 'marked_on': _todayIso()}),
+        body: jsonEncode({'grp': it.grp, 'section': it.brand, 'section_no': it.sectionNo, 'name': it.name, 'code': it.code, 'marked_on': _todayIso()}),
       );
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
       _snack('Marked 86');
@@ -287,7 +302,6 @@ class _SharedListPageState extends State<SharedListPage> {
     }
   }
 
-  // Opens an 86 item again: it is removed from today's 86 list.
   Future<void> _open86(Item86 x) async {
     setState(() => _eighty.removeWhere((Item86 e) => e.id == x.id));
     try {
@@ -300,12 +314,12 @@ class _SharedListPageState extends State<SharedListPage> {
     }
   }
 
-  String _daysOf(String section) => _sched['$_grp|$section'] ?? '';
+  String _daysOf(int sectionNo) => _sched['$_grp|$sectionNo'] ?? '';
 
-  bool _isOrderDay(String section) => _daysOf(section).split(',').contains(_todayWeekday());
+  bool _isOrderDay(int sectionNo) => _daysOf(sectionNo).split(',').contains(_todayWeekday());
 
-  String? _todaySection(List<String> secs) {
-    for (final String s in secs) {
+  int? _todaySection() {
+    for (final int s in _sectionOrder) {
       if (_isOrderDay(s)) return s;
     }
     return null;
@@ -313,14 +327,13 @@ class _SharedListPageState extends State<SharedListPage> {
 
   List<MItem> _itemsForPage() {
     if (_page == 'RL') return _master;
-    final List<String> secs = _groupSections[_page] ?? <String>[];
-    return _master.where((MItem m) => secs.contains(m.section)).toList();
+    return _master;
   }
 
   List<ShItem> get _rows => _items.where((ShItem i) => i.grp == _grp).toList();
 
   Future<void> _save(MItem m, String soh, String qty, String unit) async {
-    final List<ShItem> same = _rows.where((ShItem i) => i.section == m.section && i.name == m.name).toList();
+    final List<ShItem> same = _rows.where((ShItem i) => i.brand == m.brand && i.name == m.name).toList();
     try {
       late final http.Response res;
       if (same.isNotEmpty) {
@@ -333,7 +346,17 @@ class _SharedListPageState extends State<SharedListPage> {
         res = await http.post(
           _rest('wh_items'),
           headers: _h,
-          body: jsonEncode({'grp': _grp, 'section': m.section, 'name': m.name, 'code': m.code, 'unit': unit, 'soh': soh, 'qty': qty}),
+          body: jsonEncode({
+            'grp': _grp,
+            'section': m.brand,
+            'section_no': m.sectionNo,
+            'brand': m.brand,
+            'name': m.name,
+            'code': m.code,
+            'unit': unit,
+            'soh': soh,
+            'qty': qty,
+          }),
         );
       }
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
@@ -415,13 +438,13 @@ class _SharedListPageState extends State<SharedListPage> {
     await _save(m, soh, qty, unit);
   }
 
-  Future<void> _setDays(String section) async {
-    final Set<String> chosen = _daysOf(section).split(',').where((String d) => d.isNotEmpty).toSet();
+  Future<void> _setDays(int sectionNo) async {
+    final Set<String> chosen = _daysOf(sectionNo).split(',').where((String d) => d.isNotEmpty).toSet();
     final Set<String>? result = await showDialog<Set<String>>(
       context: context,
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx2, StateSetter setD) => AlertDialog(
-          title: Text('Order days: ${_secLabel(section)}'),
+          title: Text('Order days: ${_sectionLabel[sectionNo]}'),
           content: Wrap(
             spacing: 8,
             children: [
@@ -446,7 +469,7 @@ class _SharedListPageState extends State<SharedListPage> {
       final http.Response res = await http.post(
         _rest('wh_schedule'),
         headers: {..._h, 'Prefer': 'resolution=merge-duplicates,return=representation'},
-        body: jsonEncode({'grp': _grp, 'section': section, 'days': days}),
+        body: jsonEncode({'grp': _grp, 'section': '$sectionNo', 'days': days}),
       );
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
       await _loadSchedule();
@@ -463,7 +486,7 @@ class _SharedListPageState extends State<SharedListPage> {
     }
     final List<Map<String, dynamic>> payload = [
       for (final ShItem r in rows)
-        {'section': r.section, 'code': r.code, 'item': r.name, 'stock_on_hand': r.soh, 'order': r.qty, 'unit': r.unit},
+        {'section': _sectionLabel[r.sectionNo], 'brand': r.brand, 'code': r.code, 'item': r.name, 'stock_on_hand': r.soh, 'order': r.qty, 'unit': r.unit},
     ];
     try {
       final http.Response res = await http.post(
@@ -473,28 +496,34 @@ class _SharedListPageState extends State<SharedListPage> {
       );
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
       _snack('Submitted for today');
-      await _loadSubmitted();
+      setState(() => _submittedToday = true);
     } catch (e) {
       _snack('Could not submit: $e');
     }
   }
 
+  List<ShItem> _printRows() => _rows.where((ShItem i) => _hasOrder ? (i.soh.isNotEmpty || i.qty.isNotEmpty) : i.soh.isNotEmpty).toList();
+
   Future<Uint8List> _buildPdf() async {
-    final List<ShItem> rows = _rows.where((ShItem i) => _hasOrder ? (i.soh.isNotEmpty || i.qty.isNotEmpty) : i.soh.isNotEmpty).toList();
+    final List<ShItem> rows = _printRows();
     final DateTime n = DateTime.now();
     final List<String> headers = _hasOrder
         ? ['Code', 'Item', 'Stock on hand', 'Order', 'Unit']
         : ['Code', 'Item', 'Stock on hand', 'Unit'];
     final List<List<String>> data = <List<String>>[];
-    String? last;
+    int? lastSec;
+    String? lastBrand;
     for (final ShItem r in rows) {
-      if (r.section != last) {
-        data.add([_secLabel(r.section), '', '', if (_hasOrder) '', '']);
-        last = r.section;
+      if (r.sectionNo != lastSec) {
+        data.add([_sectionLabel[r.sectionNo] ?? '', '', '', if (_hasOrder) '', if (_hasOrder) '' else '']);
+        lastSec = r.sectionNo;
+        lastBrand = null;
       }
-      data.add(_hasOrder
-          ? [r.code, r.name, r.soh, r.qty, r.unit]
-          : [r.code, r.name, r.soh, r.unit]);
+      if (r.brand != lastBrand) {
+        data.add(['  ${r.brand}', '', '', if (_hasOrder) '', if (_hasOrder) '' else '']);
+        lastBrand = r.brand;
+      }
+      data.add(_hasOrder ? [r.code, r.name, r.soh, r.qty, r.unit] : [r.code, r.name, r.soh, r.unit]);
     }
     final pw.Document doc = pw.Document();
     doc.addPage(
@@ -514,30 +543,34 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   void _openPrintPreview() {
-    if (_rows.isEmpty) {
+    if (_printRows().isEmpty) {
       _snack('Nothing to print');
       return;
     }
     Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => _PrintPreviewPage(title: _titles[_page] ?? 'Order', builder: _buildPdf),
-      ),
+      MaterialPageRoute<void>(builder: (_) => _PrintPreviewPage(title: _titles[_page] ?? 'Order', builder: _buildPdf)),
     );
   }
 
   Future<void> _shareText() async {
-    final List<ShItem> rows = _rows;
+    final List<ShItem> rows = _printRows();
     if (rows.isEmpty) {
       _snack('Nothing to share');
       return;
     }
     final StringBuffer buf = StringBuffer('*${_titles[_page]}* (${_todayIso()})\n');
-    String? last;
+    int? lastSec;
+    String? lastBrand;
     for (final ShItem r in rows) {
-      if (r.section != last) {
-        buf.writeln('\n*${_secLabel(r.section)}*');
-        last = r.section;
+      if (r.sectionNo != lastSec) {
+        buf.writeln('\n*${_sectionLabel[r.sectionNo]}*');
+        lastSec = r.sectionNo;
+        lastBrand = null;
+      }
+      if (r.brand != lastBrand) {
+        buf.writeln('_${r.brand}_');
+        lastBrand = r.brand;
       }
       buf.writeln(_hasOrder
           ? '${r.code} | ${r.name} | SOH: ${r.soh} | Order: ${r.qty} ${r.unit}'
@@ -551,7 +584,7 @@ class _SharedListPageState extends State<SharedListPage> {
       dense: true,
       title: Text(m.name),
       subtitle: Text(
-        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${_secLabel(m.section)}',
+        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${m.brand}',
         style: const TextStyle(color: _kMuted, fontSize: 12),
       ),
       trailing: const Icon(Icons.add_circle_outline, color: _kAccent),
@@ -570,15 +603,15 @@ class _SharedListPageState extends State<SharedListPage> {
         for (final MItem m in hits) _itemTile(m),
       ]);
     }
-    final List<String> secs = _groupSections[_page] ?? <String>[];
-    final String? openNow = _open == null ? _todaySection(secs) : (_open == '' ? null : _open);
+    final int? todaySec = _todaySection();
+    final int? openNow = _open == null ? todaySec : (_open == '' ? null : int.tryParse(_open!));
     return ListView(children: [
-      for (final String s in secs)
+      for (final int s in _sectionOrder)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
-              onTap: () => setState(() => _open = openNow == s ? '' : s),
+              onTap: () => setState(() => _open = openNow == s ? '' : '$s'),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
                 color: _kSurface,
@@ -586,7 +619,7 @@ class _SharedListPageState extends State<SharedListPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        '${_secLabel(s)}  (${all.where((MItem m) => m.section == s).length})',
+                        '${_sectionLabel[s]}  (${all.where((MItem m) => m.sectionNo == s).length})',
                         style: TextStyle(fontWeight: FontWeight.w700, color: _isOrderDay(s) ? _kAccent : null),
                       ),
                     ),
@@ -602,7 +635,15 @@ class _SharedListPageState extends State<SharedListPage> {
                 ),
               ),
             ),
-            if (openNow == s) for (final MItem m in all.where((MItem m) => m.section == s)) _itemTile(m),
+            if (openNow == s)
+              for (final String b in all.where((MItem m) => m.sectionNo == s).map((MItem m) => m.brand).toSet())
+                ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                    child: Text(b, style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w600, fontSize: 13)),
+                  ),
+                  for (final MItem m in all.where((MItem m) => m.sectionNo == s && m.brand == b)) _itemTile(m),
+                ],
             const Divider(height: 1, color: _kBorder),
           ],
         ),
@@ -610,7 +651,7 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   Widget _orderRow(ShItem it) {
-    final bool is86 = _eighty.any((Item86 x) => x.name == it.name && x.section == it.section && x.grp == it.grp);
+    final bool is86 = _eighty.any((Item86 x) => x.name == it.name && x.brand == it.brand && x.grp == it.grp);
     return Container(
       key: ValueKey<String>(it.id),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -627,10 +668,7 @@ class _SharedListPageState extends State<SharedListPage> {
             children: [
               if (it.code.isNotEmpty) Text('${it.code}  ', style: const TextStyle(color: _kMuted, fontSize: 12)),
               Expanded(
-                child: Text(
-                  it.name,
-                  style: TextStyle(fontWeight: FontWeight.w600, color: is86 ? _kAlarm : null),
-                ),
+                child: Text(it.name, style: TextStyle(fontWeight: FontWeight.w600, color: is86 ? _kAlarm : null)),
               ),
               if (is86) const Text('86', style: TextStyle(color: _kAlarm, fontWeight: FontWeight.w900)),
               IconButton(
@@ -707,14 +745,23 @@ class _SharedListPageState extends State<SharedListPage> {
         child: Center(child: Text('No items yet. Open Items and tap an item to add it.', style: TextStyle(color: _kMuted))),
       ));
     }
-    String? last;
+    int? lastSec;
+    String? lastBrand;
     for (final ShItem it in rows) {
-      if (it.section != last) {
+      if (it.sectionNo != lastSec) {
         out.add(Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-          child: Text(_secLabel(it.section), style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w700)),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+          child: Text(_sectionLabel[it.sectionNo] ?? '', style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w800)),
         ));
-        last = it.section;
+        lastSec = it.sectionNo;
+        lastBrand = null;
+      }
+      if (it.brand != lastBrand) {
+        out.add(Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+          child: Text(it.brand, style: const TextStyle(color: _kMuted, fontWeight: FontWeight.w600)),
+        ));
+        lastBrand = it.brand;
       }
       out.add(_orderRow(it));
     }
@@ -777,7 +824,6 @@ class _SharedListPageState extends State<SharedListPage> {
     );
   }
 
-  // 86 page: today's 86 items in red. Opening an item removes it from the list.
   Widget _eightySixBody() {
     if (_eighty.isEmpty) {
       return const Center(child: Text('No 86 items today', style: TextStyle(color: _kMuted)));
@@ -808,7 +854,7 @@ class _SharedListPageState extends State<SharedListPage> {
                     children: [
                       Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
                       Text(
-                        '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${_titles[x.grp] ?? x.grp} \u2022 ${_secLabel(x.section)}',
+                        '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${_titles[x.grp] ?? x.grp} \u2022 ${x.brand}',
                         style: const TextStyle(color: _kMuted, fontSize: 12),
                       ),
                     ],
