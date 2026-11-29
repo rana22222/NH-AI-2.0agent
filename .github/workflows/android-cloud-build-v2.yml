@@ -24,40 +24,31 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org org.rana --project-name nh_ai_agent .
           fi
-      - name: Set Android Gradle Plugin compatible with WebKit
+      - name: Normalize generated Gradle files and set SDK levels
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('android/settings.gradle')
-          if p.exists():
-              s = p.read_text().replace("version '8.1.0'", "version '8.1.1'").replace('version "8.1.0"', 'version "8.1.1"')
-              p.write_text(s)
-          p = Path('android/build.gradle')
-          if p.exists():
-              p.write_text(p.read_text().replace('com.android.tools.build:gradle:8.1.0', 'com.android.tools.build:gradle:8.1.1'))
-          PY
-      - name: Configure Android SDK levels for plugins
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
+          slash_n = chr(92) + 'n'
+          for name in ('android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle'):
+              p = Path(name)
+              if p.exists():
+                  s = p.read_text()
+                  s = s.replace(slash_n, chr(10))
+                  s = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+                  s = s.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
+                  s = s.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+                  s = s.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 24')
+                  s = s.replace("version '8.1.0'", "version '8.1.1'")
+                  s = s.replace('version "8.1.0"', 'version "8.1.1"')
+                  s = s.replace('com.android.tools.build:gradle:8.1.0', 'com.android.tools.build:gradle:8.1.1')
+                  p.write_text(s)
           p = Path('android/app/build.gradle')
-          if not p.exists():
-              raise SystemExit('android/app/build.gradle was not generated')
-          s = p.read_text().replace('\\n', '\n')
-          s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
-          s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 24', s)
-          s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
-          s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 24', s)
-          if 'compileSdkVersion' not in s and 'compileSdk =' not in s:
-              s = s.replace('android {', 'android {\n    compileSdkVersion 36', 1)
-          if 'minSdkVersion' not in s and 'minSdk =' not in s:
-              s = s.replace('defaultConfig {', 'defaultConfig {\n        minSdkVersion 24', 1)
-          p.write_text(s)
-          check = p.read_text()
-          if '\\\\n' in check or not re.search(r'compileSdkVersion\s+36|compileSdk\s*=\s*36', check) or not re.search(r'minSdkVersion\s+24|minSdk\s*=\s*24', check):
-              raise SystemExit('Android SDK patch verification failed: ' + repr(check[:500]))
-          print('Verified compile SDK 36 and min SDK 24')
+          s = p.read_text()
+          if ('compileSdk = 36' not in s and 'compileSdkVersion 36' not in s):
+              raise SystemExit('compile SDK 36 not configured: ' + repr(s[:400]))
+          if ('minSdk = 24' not in s and 'minSdkVersion 24' not in s):
+              raise SystemExit('min SDK 24 not configured: ' + repr(s[:700]))
+          print('Gradle files normalized; compile SDK 36 and min SDK 24 verified')
           PY
       - name: Get dependencies
         run: flutter pub get
