@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import 'ai_command.dart';
 import 'notify_numbers.dart';
 import 'roster.dart';
+import 'roster_print.dart';
 import 'shared_list.dart';
 import 'warehouse_order.dart';
 import 'web_studio.dart';
@@ -206,6 +207,15 @@ class _DocScannerPageState extends State<DocScannerPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const RosterPrintPage()),
+            ),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Roster print preview (schedule layout)'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(
               context,
