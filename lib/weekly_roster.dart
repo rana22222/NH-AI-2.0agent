@@ -34,6 +34,16 @@ class _WeeklyRosterPageState extends State<WeeklyRosterPage>{
   bool _busy=false,_saving=false,_draft=false;String _status='Loading roster…';
   @override void initState(){super.initState();_load();}
   void _msg(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
+  void _changeWeek(int delta){
+    setState((){
+      _start=_start.add(Duration(days:7*delta));
+      _people.clear();
+      _issues.clear();
+      _draft=false;
+      _status='Loading roster…';
+    });
+    _load();
+  }
   Future<void> _load()async{
     setState(()=>_busy=true);
     try{
