@@ -20,6 +20,13 @@ const String _aiKey = String.fromEnvironment('GEMINI_API_KEY');
 const List<String> _wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const List<String> _mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const String _defaultRules =
+    '1. Keep every person in the same section, with the same shift times as last week.\n'
+    '2. Give each person exactly one OFF day in the week (Mon..Sun).\n'
+    '3. Do not give the same OFF day as last week. Rotate the OFF day across the week.\n'
+    '4. Keep PH and V cells as they were last week (do not invent new ones).\n'
+    '5. Use the same time format as last week.';
+
 Map<String, String> get _h => {
       'apikey': _sbKey,
       'Content-Type': 'application/json',
@@ -95,7 +102,7 @@ class _RosterPageState extends State<RosterPage> {
       if (mounted) {
         setState(() {
           _rows = list.map((dynamic e) => RosterRow.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-          _status = _rows.isEmpty ? 'No roster saved for this day' : '${_rows.length} people';
+          _status = _rows.isEmpty ? 'No roster saved for this day' : '${_rows.length} shifts';
         });
       }
     } catch (e) {
@@ -137,6 +144,63 @@ class _RosterPageState extends State<RosterPage> {
     await _readAndSave(File(p.path));
   }
 
+  Future<Map<String, dynamic>> _gemini(List<Map<String, dynamic>> parts) async {
+    final http.Response res = await http
+        .post(
+          Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_model:generateContent'),
+          headers: {'Content-Type': 'application/json', 'x-goog-api-key': _aiKey},
+          body: jsonEncode({
+            'contents': [
+              {'role': 'user', 'parts': parts},
+            ],
+            'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.1, 'maxOutputTokens': 8192},
+          }),
+        )
+        .timeout(const Duration(seconds: 150));
+    if (res.statusCode != 200) throw Exception('AI ${res.statusCode}');
+    final Map<String, dynamic> data = jsonDecode(res.body) as Map<String, dynamic>;
+    final List<dynamic> cands = data['candidates'] as List<dynamic>? ?? <dynamic>[];
+    if (cands.isEmpty) throw Exception('empty AI reply');
+    final List<dynamic> pp = ((cands.first as Map)['content'] as Map)['parts'] as List<dynamic>;
+    final String raw = pp.map((dynamic p) => '${(p as Map)['text'] ?? ''}').join().replaceAll(RegExp(r'```(json)?'), '').trim();
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  // Saves a parsed roster: dates (7 ISO dates) and rows (section, name, shifts[7]).
+  Future<void> _saveParsed(Map<String, dynamic> out) async {
+    final List<String> dates = (out['dates'] as List<dynamic>? ?? <dynamic>[]).map((dynamic e) => '$e').toList();
+    final List<dynamic> rows = out['rows'] as List<dynamic>? ?? <dynamic>[];
+    if (dates.length < 7 || rows.isEmpty) throw Exception('could not read the table');
+    final List<Map<String, dynamic>> save = <Map<String, dynamic>>[];
+    for (final dynamic r in rows) {
+      if (r is! Map) continue;
+      final String name = '${r['name'] ?? ''}'.trim();
+      if (name.isEmpty) continue;
+      final String section = '${r['section'] ?? ''}'.trim();
+      final List<dynamic> shifts = r['shifts'] as List<dynamic>? ?? <dynamic>[];
+      for (int i = 0; i < 7 && i < shifts.length; i++) {
+        final String shift = '${shifts[i]}'.trim();
+        save.add({
+          'shift_date': dates[i],
+          'section': section,
+          'name': name,
+          'shift': shift,
+          'is_off': shift.toUpperCase().contains('OFF'),
+        });
+      }
+    }
+    final Uri up = Uri.https(_sbHost, '/rest/v1/wh_roster', {'on_conflict': 'shift_date,name'});
+    final http.Response sr = await http.post(
+      up,
+      headers: {..._h, 'Prefer': 'resolution=merge-duplicates,return=minimal'},
+      body: jsonEncode(save),
+    );
+    if (sr.statusCode >= 300) throw Exception('save ${sr.statusCode}');
+    setState(() => _date = dates.first);
+    _snack('Roster saved: ${save.length} shifts');
+    await _load();
+  }
+
   Future<void> _readAndSave(File f) async {
     if (_aiKey.isEmpty) {
       _snack('AI key not found in this build');
@@ -152,67 +216,93 @@ class _RosterPageState extends State<RosterPage> {
           'This is a weekly staff roster table. Read it carefully. Output ONLY JSON: '
           '{"dates":[7 ISO dates YYYY-MM-DD for the Mon..Sun columns, year 2026],'
           '"rows":[{"section":"section header above the person (e.g. CDPS, DISPATCHER, BOXIT, SUSHI)",'
-          '"name":"person name","shifts":[7 values for Mon..Sun, each either "OFF", "PH", or the time text exactly as written like "9 am - 6 pm"]}]}. '
+          '"name":"person name","shifts":[7 values for Mon..Sun, each either "OFF", "PH", or the time text exactly as written]}]}. '
           'Include every person row. Use the section header row that is above them. Do not invent people.';
-      final http.Response res = await http
-          .post(
-            Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_model:generateContent'),
-            headers: {'Content-Type': 'application/json', 'x-goog-api-key': _aiKey},
-            body: jsonEncode({
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    {'inlineData': {'mimeType': 'image/jpeg', 'data': base64Encode(bytes)}},
-                    {'text': prompt},
-                  ],
-                },
-              ],
-              'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.1, 'maxOutputTokens': 8192},
-            }),
-          )
-          .timeout(const Duration(seconds: 150));
-      if (res.statusCode != 200) throw Exception('AI ${res.statusCode}');
-      final Map<String, dynamic> data = jsonDecode(res.body) as Map<String, dynamic>;
-      final List<dynamic> cands = data['candidates'] as List<dynamic>? ?? <dynamic>[];
-      if (cands.isEmpty) throw Exception('empty AI reply');
-      final List<dynamic> parts = ((cands.first as Map)['content'] as Map)['parts'] as List<dynamic>;
-      final String raw = parts.map((dynamic p) => '${(p as Map)['text'] ?? ''}').join().replaceAll(RegExp(r'```(json)?'), '').trim();
-      final Map<String, dynamic> out = jsonDecode(raw) as Map<String, dynamic>;
-      final List<String> dates = (out['dates'] as List<dynamic>? ?? <dynamic>[]).map((dynamic e) => '$e').toList();
-      final List<dynamic> rows = out['rows'] as List<dynamic>? ?? <dynamic>[];
-      if (dates.length < 7 || rows.isEmpty) throw Exception('could not read the table');
-
-      final List<Map<String, dynamic>> save = <Map<String, dynamic>>[];
-      for (final dynamic r in rows) {
-        if (r is! Map) continue;
-        final String name = '${r['name'] ?? ''}'.trim();
-        if (name.isEmpty) continue;
-        final String section = '${r['section'] ?? ''}'.trim();
-        final List<dynamic> shifts = r['shifts'] as List<dynamic>? ?? <dynamic>[];
-        for (int i = 0; i < 7 && i < shifts.length; i++) {
-          final String shift = '${shifts[i]}'.trim();
-          save.add({
-            'shift_date': dates[i],
-            'section': section,
-            'name': name,
-            'shift': shift,
-            'is_off': shift.toUpperCase().contains('OFF'),
-          });
-        }
-      }
-      final Uri up = Uri.https(_sbHost, '/rest/v1/wh_roster', {'on_conflict': 'shift_date,name'});
-      final http.Response sr = await http.post(
-        up,
-        headers: {..._h, 'Prefer': 'resolution=merge-duplicates,return=minimal'},
-        body: jsonEncode(save),
-      );
-      if (sr.statusCode >= 300) throw Exception('save ${sr.statusCode}');
-      setState(() => _date = dates.first);
-      _snack('Roster saved: ${save.length} shifts');
-      await _load();
+      final Map<String, dynamic> out = await _gemini([
+        {'inlineData': {'mimeType': 'image/jpeg', 'data': base64Encode(bytes)}},
+        {'text': prompt},
+      ]);
+      await _saveParsed(out);
     } catch (e) {
       _snack('Could not read roster: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  // Drafts next week from the latest saved week, using editable rules, then asks before saving.
+  Future<void> _generateNextWeek() async {
+    if (_aiKey.isEmpty) {
+      _snack('AI key not found in this build');
+      return;
+    }
+    final TextEditingController rulesCtrl = TextEditingController(text: _defaultRules);
+    final bool? go = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('Generate next week'),
+        content: SizedBox(
+          width: 340,
+          child: SingleChildScrollView(
+            child: TextField(
+              controller: rulesCtrl,
+              maxLines: 10,
+              decoration: const InputDecoration(labelText: 'Rules for AI', border: OutlineInputBorder()),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Draft')),
+        ],
+      ),
+    );
+    if (go != true) return;
+    setState(() {
+      _busy = true;
+      _status = 'Drafting next week...';
+    });
+    try {
+      final http.Response last = await http.get(
+        _rest('wh_roster', {'select': 'shift_date', 'order': 'shift_date.desc', 'limit': '1'}),
+        headers: _h,
+      );
+      final List<dynamic> lastList = jsonDecode(last.body) as List<dynamic>;
+      if (lastList.isEmpty) throw Exception('no saved roster to base on');
+      final DateTime latest = DateTime.parse('${(lastList.first as Map)['shift_date']}');
+      final String weekStart = _iso(latest.subtract(const Duration(days: 6)));
+      final http.Response wk = await http.get(
+        _rest('wh_roster', {'select': 'shift_date,section,name,shift,is_off', 'shift_date': 'gte.$weekStart', 'order': 'section.asc,name.asc'}),
+        headers: _h,
+      );
+      final List<dynamic> weekRows = jsonDecode(wk.body) as List<dynamic>;
+      final List<String> nextDates = [for (int i = 1; i <= 7; i++) _iso(latest.add(Duration(days: i)))];
+      final String prompt =
+          'Below is last week (JSON). Draft the next week roster for the same people using these rules:\n'
+          '${rulesCtrl.text}\n\n'
+          'Next week dates (Mon..Sun): ${nextDates.join(', ')}\n'
+          'Last week data: ${jsonEncode(weekRows)}\n\n'
+          'Return ONLY JSON: {"dates":[the 7 dates above in order],"rows":[{"section":...,"name":...,"shifts":[7 values for the 7 dates, each "OFF", "PH", "V" or a time text]}]}';
+      final Map<String, dynamic> out = await _gemini([
+        {'text': prompt},
+      ]);
+      final List<dynamic> rows = out['rows'] as List<dynamic>? ?? <dynamic>[];
+      final int offCount = rows.where((dynamic r) => r is Map && (r['shifts'] as List<dynamic>? ?? <dynamic>[]).any((dynamic s) => '$s'.toUpperCase().contains('OFF'))).length;
+      if (!mounted) return;
+      final bool? confirm = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: Text('Next week: ${nextDates.first} to ${nextDates.last}'),
+          content: Text('${rows.length} people drafted. $offCount of them have an OFF day.\n\nSave this roster?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save roster')),
+          ],
+        ),
+      );
+      if (confirm == true) await _saveParsed(out);
+    } catch (e) {
+      _snack('Could not generate: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -240,10 +330,7 @@ class _RosterPageState extends State<RosterPage> {
           ),
           Text(
             r.shift.isEmpty ? '-' : r.shift,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: r.isOff ? _kOff : _kAccent,
-            ),
+            style: TextStyle(fontWeight: FontWeight.w700, color: r.isOff ? _kOff : _kAccent),
           ),
         ],
       ),
@@ -276,6 +363,11 @@ class _RosterPageState extends State<RosterPage> {
         backgroundColor: _kBg,
         title: const Text('Weekly roster'),
         actions: [
+          IconButton(
+            tooltip: 'Generate next week (AI)',
+            onPressed: _busy ? null : _generateNextWeek,
+            icon: const Icon(Icons.auto_awesome),
+          ),
           IconButton(
             tooltip: 'Upload roster photo',
             onPressed: _busy ? null : _pickPhoto,
@@ -336,6 +428,12 @@ class _RosterPageState extends State<RosterPage> {
                           onPressed: _busy ? null : _pickPhoto,
                           icon: const Icon(Icons.upload_file),
                           label: const Text('Upload roster photo'),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _generateNextWeek,
+                          icon: const Icon(Icons.auto_awesome),
+                          label: const Text('Generate next week (AI)'),
                         ),
                       ],
                     ),
