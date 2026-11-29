@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import 'ai_command.dart';
 import 'shared_list.dart';
 import 'warehouse_order.dart';
 import 'web_studio.dart';
@@ -102,7 +103,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
         _selected = _pages.length - 1;
       });
     } catch (_) {
-      _snack('স্ক্যান করা যায়নি, আবার চেষ্টা করো');
+      _snack('Scan failed, please try again');
     }
   }
 
@@ -119,7 +120,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
         _selected = _pages.length - 1;
       });
     } catch (_) {
-      _snack('ছবি নেওয়া যায়নি, আবার চেষ্টা করো');
+      _snack('Could not add image, please try again');
     }
   }
 
@@ -154,10 +155,10 @@ class _DocScannerPageState extends State<DocScannerPage> {
       if (!mounted) return;
       await Share.shareXFiles(
         [XFile(out.path, mimeType: 'application/pdf')],
-        text: 'স্ক্যান করা ডকুমেন্ট',
+        text: 'Scanned document',
       );
     } catch (_) {
-      _snack('PDF বানানো যায়নি, আবার চেষ্টা করো');
+      _snack('Could not make PDF, please try again');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -187,11 +188,11 @@ class _DocScannerPageState extends State<DocScannerPage> {
   String _filterLabel(ScanFilter f) {
     switch (f) {
       case ScanFilter.original:
-        return 'আসল';
+        return 'Original';
       case ScanFilter.grayscale:
-        return 'গ্রেস্কেল';
+        return 'Grayscale';
       case ScanFilter.blackWhite:
-        return 'সাদা-কালো';
+        return 'Black & white';
     }
   }
 
@@ -206,10 +207,19 @@ class _DocScannerPageState extends State<DocScannerPage> {
           OutlinedButton.icon(
             onPressed: () => Navigator.push(
               context,
+              MaterialPageRoute<void>(builder: (_) => const AiCommandPage()),
+            ),
+            icon: const Icon(Icons.smart_toy_outlined),
+            label: const Text('AI assistant (speak or type to update orders)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
               MaterialPageRoute<void>(builder: (_) => const SharedListPage()),
             ),
             icon: const Icon(Icons.groups_outlined),
-            label: const Text('শেয়ার্ড মূল তালিকা (সবাই দেখবে)'),
+            label: const Text('Shared main list (everyone sees this)'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -218,7 +228,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
               MaterialPageRoute<void>(builder: (_) => const WebStudioPage()),
             ),
             icon: const Icon(Icons.travel_explore_outlined),
-            label: const Text('ওয়েব অটোমেশন (রেকর্ড ও রিপ্লে)'),
+            label: const Text('Web automation (record and replay)'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -227,16 +237,16 @@ class _DocScannerPageState extends State<DocScannerPage> {
               MaterialPageRoute<void>(builder: (_) => const WarehouseOrderPage()),
             ),
             icon: const Icon(Icons.inventory_2_outlined),
-            label: const Text('ওয়্যার হাউস অর্ডার (ছবি থেকে প্রিন্ট)'),
+            label: const Text('Warehouse order (from photos, print)'),
           ),
           const SizedBox(height: 14),
           const Text(
-            'ডকুমেন্ট স্ক্যানার',
+            'Document scanner',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           const Text(
-            'ক্যামেরায় স্ক্যান করলে কিনারা নিজে থেকে ধরে সোজা করে দেবে। তারপর PDF বানিয়ে শেয়ার করুন।',
+            'Use the camera to scan, then filter, rotate and save as PDF.',
             style: TextStyle(fontSize: 12, color: _kMuted),
           ),
           const SizedBox(height: 14),
@@ -246,7 +256,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : _scanWithCamera,
                   icon: const Icon(Icons.document_scanner_outlined),
-                  label: const Text('ক্যামেরায় স্ক্যান'),
+                  label: const Text('Camera scan'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -254,7 +264,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _addFromGallery,
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('গ্যালারি'),
+                  label: const Text('Gallery'),
                 ),
               ),
             ],
@@ -270,7 +280,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
               ),
               child: const Center(
                 child: Text(
-                  'এখনো কোনো পেজ নেই। ক্যামেরায় স্ক্যান বা গ্যালারি থেকে যোগ করুন।',
+                  'No pages yet. Scan with the camera or add from gallery.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: _kMuted),
                 ),
@@ -376,12 +386,12 @@ class _DocScannerPageState extends State<DocScannerPage> {
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
                         IconButton(
-                          tooltip: 'ঘোরাও',
+                          tooltip: 'Rotate',
                           onPressed: _rotateSelected,
                           icon: const Icon(Icons.rotate_right),
                         ),
                         IconButton(
-                          tooltip: 'মুছে দাও',
+                          tooltip: 'Delete page',
                           onPressed: _removeSelected,
                           icon: const Icon(Icons.delete_outline),
                         ),
@@ -400,7 +410,7 @@ class _DocScannerPageState extends State<DocScannerPage> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.picture_as_pdf_outlined),
-              label: Text(_busy ? 'PDF বানানো হচ্ছে…' : 'PDF বানিয়ে শেয়ার করো'),
+              label: Text(_busy ? 'Making PDF...' : 'Save as PDF and share'),
             ),
           ],
         ],
