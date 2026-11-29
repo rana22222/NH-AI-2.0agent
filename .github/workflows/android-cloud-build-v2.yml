@@ -26,20 +26,47 @@ jobs:
           fi
       - name: Set Android Gradle Plugin compatible with WebKit
         run: |
-          if [ -f android/settings.gradle ]; then
-            sed -i -E 's/(com\.android\.application" version ")[^"]+(" apply false)/\18.1.1\2/' android/settings.gradle
-          elif [ -f android/build.gradle ]; then
-            sed -i -E 's/(com\.android\.tools\.build:gradle:)[0-9.]+/\18.1.1/' android/build.gradle
-          fi
-          echo 'Android Gradle Plugin configuration:'
-          grep -n 'com.android.application\|com.android.tools.build:gradle' android/settings.gradle android/build.gradle 2>/dev/null || true
-      - name: Set Android min SDK to 24
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('android/settings.gradle')
+          if p.exists():
+              s=p.read_text()
+              s=re.sub(r'(com\\.android\\.application\\s+version\\s+)[\"\\']([^\"\\']+)',r'\\g<1>\'8.1.1\'',s)
+              p.write_text(s)
+          p=Path('android/build.gradle')
+          if p.exists():
+              s=p.read_text()
+              s=re.sub(r'(com\\.android\\.tools\\.build:gradle:)[0-9.]+',r'\\g<1>8.1.1',s)
+              p.write_text(s)
+          PY
+      - name: Configure Android SDK levels for plugins
         run: |
-          if [ -f android/app/build.gradle ]; then
-            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle
-          elif [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates=[Path('android/app/build.gradle'),Path('android/app/build.gradle.kts')]
+          p=next((x for x in candidates if x.exists()),None)
+          if p is None:
+              raise SystemExit('Android app Gradle file not found')
+          s=p.read_text()
+          if p.suffix=='.kts':
+              s=re.sub(r'compileSdk\\s*=\\s*\\d+', 'compileSdk = 36', s)
+              s=re.sub(r'minSdk\\s*=\\s*\\d+', 'minSdk = 24', s)
+              if 'compileSdk' not in s: s=s.replace('android {','android {\\n    compileSdk = 36',1)
+              if 'minSdk' not in s: s=s.replace('defaultConfig {','defaultConfig {\\n        minSdk = 24',1)
+          else:
+              s=re.sub(r'compileSdkVersion\\s+\\d+', 'compileSdkVersion 36', s)
+              s=re.sub(r'compileSdk\\s+\\d+', 'compileSdk 36', s)
+              s=re.sub(r'minSdkVersion\\s+\\d+', 'minSdkVersion 24', s)
+              s=re.sub(r'minSdk\\s+\\d+', 'minSdk 24', s)
+              if not re.search(r'compileSdk(?:Version)?\\s+36',s): s=s.replace('android {','android {\\n    compileSdkVersion 36',1)
+              if not re.search(r'minSdk(?:Version)?\\s+24',s): s=s.replace('defaultConfig {','defaultConfig {\\n        minSdkVersion 24',1)
+          p.write_text(s)
+          print('Configured',p,'compile SDK 36, min SDK 24')
+          PY
+          echo 'Effective Android SDK settings:'
+          grep -nE 'compileSdk|minSdk' android/app/build.gradle* || true
       - name: Get dependencies
         run: flutter pub get
       - name: Build debug APK
