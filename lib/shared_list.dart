@@ -3,6 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 const Color _kBg = Color(0xFF07080D);
@@ -10,11 +13,13 @@ const Color _kSurface = Color(0xFF13151E);
 const Color _kBorder = Color(0xFF222636);
 const Color _kMuted = Color(0xFF8A8FA3);
 const Color _kAccent = Color(0xFF36E3C4);
+const Color _kBad = Color(0xFFFF6B6B);
 
 const String _sbHost = 'gvoicmokqsewhuvrkigx.supabase.co';
 const String _sbKey = 'sb_publishable_URSism9kAh5hde-DAikIfw_FvwNlUih';
 
 const List<String> _units = ['Piece', 'Kg', 'Gram', 'Liter', 'Ml', 'Packet', 'Roll', 'Bottle'];
+const List<String> _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const Map<String, String> _titles = {
   'CK': 'CK Ordering',
@@ -48,6 +53,13 @@ String _unitOf(String master) {
   }
 }
 
+String _todayIso() {
+  final DateTime n = DateTime.now();
+  return '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+}
+
+String _todayWeekday() => _weekdays[DateTime.now().weekday - 1];
+
 Map<String, String> get _h => {
       'apikey': _sbKey,
       'Content-Type': 'application/json',
@@ -57,13 +69,23 @@ Map<String, String> get _h => {
 Uri _rest(String table, [Map<String, String>? query]) => Uri.https(_sbHost, '/rest/v1/$table', query);
 
 class ShItem {
-  ShItem({required this.id, required this.grp, required this.section, required this.name, required this.code, required this.unit, required this.qty});
+  ShItem({
+    required this.id,
+    required this.grp,
+    required this.section,
+    required this.name,
+    required this.code,
+    required this.unit,
+    required this.soh,
+    required this.qty,
+  });
   final String id;
   final String grp;
   final String section;
   final String name;
   final String code;
   String unit;
+  String soh;
   String qty;
 
   factory ShItem.fromJson(Map<String, dynamic> m) => ShItem(
@@ -73,6 +95,7 @@ class ShItem {
         name: '${m['name'] ?? ''}',
         code: '${m['code'] ?? ''}',
         unit: '${m['unit'] ?? ''}',
+        soh: '${m['soh'] ?? ''}',
         qty: '${m['qty'] ?? ''}',
       );
 }
@@ -103,9 +126,10 @@ class _SharedListPageState extends State<SharedListPage> {
   String _page = 'CK';
   String? _open;
   String _q = '';
-  int _tab = 0;
   List<ShItem> _items = <ShItem>[];
   List<MItem> _master = <MItem>[];
+  Map<String, String> _sched = <String, String>{};
+  bool _submittedToday = false;
   Timer? _timer;
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -113,8 +137,8 @@ class _SharedListPageState extends State<SharedListPage> {
   void initState() {
     super.initState();
     _loadMaster();
-    _loadItems();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _loadItems());
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
   }
 
   @override
@@ -129,6 +153,14 @@ class _SharedListPageState extends State<SharedListPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  bool get _isGroup => _page == 'CK' || _page == 'WH' || _page == 'RL';
+  bool get _hasOrder => _page == 'CK' || _page == 'WH';
+  String get _grp => _page;
+
+  Future<void> _refresh() async {
+    await Future.wait([_loadItems(), _loadSchedule(), _loadSubmitted()]);
+  }
+
   Future<void> _loadMaster() async {
     try {
       final http.Response res = await http.get(
@@ -137,9 +169,7 @@ class _SharedListPageState extends State<SharedListPage> {
       );
       if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
       final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
-      if (mounted) {
-        setState(() => _master = list.map((e) => MItem.fromJson(Map<String, dynamic>.from(e as Map))).toList());
-      }
+      if (mounted) setState(() => _master = list.map((e) => MItem.fromJson(Map<String, dynamic>.from(e as Map))).toList());
     } catch (e) {
       _snack('Could not load item list: $e');
     }
@@ -147,96 +177,80 @@ class _SharedListPageState extends State<SharedListPage> {
 
   Future<void> _loadItems() async {
     try {
-      final http.Response res = await http.get(
-        _rest('wh_items', {'select': '*', 'order': 'section.asc,name.asc'}),
-        headers: _h,
-      );
+      final http.Response res = await http.get(_rest('wh_items', {'select': '*', 'order': 'section.asc,name.asc'}), headers: _h);
       if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
       final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
-      if (mounted) {
-        setState(() => _items = list.map((e) => ShItem.fromJson(Map<String, dynamic>.from(e as Map))).toList());
-      }
+      if (mounted) setState(() => _items = list.map((e) => ShItem.fromJson(Map<String, dynamic>.from(e as Map))).toList());
     } catch (e) {
       _snack('Could not load orders: $e');
     }
   }
 
-  // The group key used for the order list on the current page.
-  String get _grp => _page;
+  Future<void> _loadSchedule() async {
+    try {
+      final http.Response res = await http.get(_rest('wh_schedule', {'select': '*'}), headers: _h);
+      if (res.statusCode != 200) return;
+      final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
+      final Map<String, String> m = <String, String>{};
+      for (final dynamic e in list) {
+        m['${e['grp']}|${e['section']}'] = '${e['days'] ?? ''}';
+      }
+      if (mounted) setState(() => _sched = m);
+    } catch (_) {}
+  }
 
-  List<MItem> _itemsForCurrentPage() {
+  Future<void> _loadSubmitted() async {
+    try {
+      final http.Response res = await http.get(
+        _rest('wh_submissions', {'select': 'id', 'grp': 'eq.$_grp', 'submitted_on': 'eq.${_todayIso()}', 'limit': '1'}),
+        headers: _h,
+      );
+      if (res.statusCode != 200) return;
+      final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
+      if (mounted) setState(() => _submittedToday = list.isNotEmpty);
+    } catch (_) {}
+  }
+
+  String _daysOf(String section) => _sched['$_grp|$section'] ?? '';
+
+  bool _isOrderDay(String section) => _daysOf(section).split(',').contains(_todayWeekday());
+
+  List<MItem> _itemsForPage() {
     if (_page == 'RL') return _master;
     final List<String> secs = _groupSections[_page] ?? <String>[];
     return _master.where((MItem m) => secs.contains(m.section)).toList();
   }
 
-  Future<void> _saveItem(MItem m, String unit, String qty) async {
-    final ShItem? same = _items.where((ShItem i) => i.grp == _grp && i.section == m.section && i.name == m.name).isEmpty
-        ? null
-        : _items.firstWhere((ShItem i) => i.grp == _grp && i.section == m.section && i.name == m.name);
+  List<ShItem> get _rows => _items.where((ShItem i) => i.grp == _grp).toList();
+
+  Future<void> _save(MItem m, String soh, String qty, String unit) async {
+    final List<ShItem> same = _rows.where((ShItem i) => i.section == m.section && i.name == m.name).toList();
     try {
       late final http.Response res;
-      if (same != null) {
+      if (same.isNotEmpty) {
         res = await http.patch(
-          _rest('wh_items', {'id': 'eq.${same.id}'}),
+          _rest('wh_items', {'id': 'eq.${same.first.id}'}),
           headers: _h,
-          body: jsonEncode({'qty': qty, 'unit': unit, 'updated_at': DateTime.now().toUtc().toIso8601String()}),
+          body: jsonEncode({'soh': soh, 'qty': qty, 'unit': unit}),
         );
       } else {
         res = await http.post(
           _rest('wh_items'),
           headers: _h,
-          body: jsonEncode({'grp': _grp, 'section': m.section, 'name': m.name, 'code': m.code, 'unit': unit, 'qty': qty}),
+          body: jsonEncode({'grp': _grp, 'section': m.section, 'name': m.name, 'code': m.code, 'unit': unit, 'soh': soh, 'qty': qty}),
         );
       }
       if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
-      _snack('Added to order');
+      _snack('Saved');
       await _loadItems();
     } catch (e) {
       _snack('Could not save: $e');
     }
   }
 
-  Future<void> _pickMaster(MItem m) async {
-    final TextEditingController qtyCtrl = TextEditingController();
-    String unit = _unitOf(m.unit);
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
-        builder: (BuildContext ctx2, StateSetter setD) => AlertDialog(
-          title: Text(m.name),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: qtyCtrl,
-                autofocus: true,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Quantity'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: unit,
-                decoration: const InputDecoration(labelText: 'Unit'),
-                items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
-                onChanged: (String? v) => setD(() => unit = v ?? unit),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
-          ],
-        ),
-      ),
-    );
-    final String qty = qtyCtrl.text.trim();
-    if (ok != true || qty.isEmpty) return;
-    await _saveItem(m, unit, qty);
-  }
-
-  Future<void> _patch(ShItem it, {String? qty, String? unit}) async {
+  Future<void> _patch(ShItem it, {String? soh, String? qty, String? unit}) async {
     final Map<String, dynamic> body = {};
+    if (soh != null) body['soh'] = soh;
     if (qty != null) body['qty'] = qty;
     if (unit != null) body['unit'] = unit;
     try {
@@ -258,22 +272,175 @@ class _SharedListPageState extends State<SharedListPage> {
     }
   }
 
-  List<ShItem> get _orderRows => _items.where((ShItem i) => i.grp == _grp).toList();
+  Future<void> _pickMaster(MItem m) async {
+    final TextEditingController sohCtrl = TextEditingController();
+    final TextEditingController qtyCtrl = TextEditingController();
+    String unit = _unitOf(m.unit);
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx2, StateSetter setD) => AlertDialog(
+          title: Text(m.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: sohCtrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Stock on hand'),
+              ),
+              if (_hasOrder)
+                TextField(
+                  controller: qtyCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Order quantity'),
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: unit,
+                decoration: const InputDecoration(labelText: 'Unit'),
+                items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
+                onChanged: (String? v) => setD(() => unit = v ?? unit),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final String soh = sohCtrl.text.trim();
+    final String qty = _hasOrder ? qtyCtrl.text.trim() : '';
+    if (soh.isEmpty && qty.isEmpty) return;
+    await _save(m, soh, qty, unit);
+  }
 
-  Future<void> _share() async {
-    final List<ShItem> rows = _orderRows.where((ShItem i) => i.qty.trim().isNotEmpty).toList();
+  Future<void> _setDays(String section) async {
+    final Set<String> chosen = _daysOf(section).split(',').where((String d) => d.isNotEmpty).toSet();
+    final Set<String>? result = await showDialog<Set<String>>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx2, StateSetter setD) => AlertDialog(
+          title: Text('Order days: ${_secLabel(section)}'),
+          content: Wrap(
+            spacing: 8,
+            children: [
+              for (final String d in _weekdays)
+                FilterChip(
+                  label: Text(d),
+                  selected: chosen.contains(d),
+                  onSelected: (bool v) => setD(() => v ? chosen.add(d) : chosen.remove(d)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, chosen), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (result == null) return;
+    final String days = _weekdays.where(result.contains).join(',');
+    try {
+      final http.Response res = await http.post(
+        _rest('wh_schedule'),
+        headers: {..._h, 'Prefer': 'resolution=merge-duplicates,return=representation'},
+        body: jsonEncode({'grp': _grp, 'section': section, 'days': days}),
+      );
+      if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      await _loadSchedule();
+    } catch (e) {
+      _snack('Could not save days: $e');
+    }
+  }
+
+  Future<void> _submitToday() async {
+    final List<ShItem> rows = _rows;
     if (rows.isEmpty) {
-      _snack('Nothing to share yet');
+      _snack('Nothing to submit');
       return;
     }
-    final StringBuffer buf = StringBuffer('*${_titles[_page]}*\n');
+    final List<Map<String, dynamic>> payload = [
+      for (final ShItem r in rows)
+        {'section': r.section, 'code': r.code, 'item': r.name, 'stock_on_hand': r.soh, 'order': r.qty, 'unit': r.unit},
+    ];
+    try {
+      final http.Response res = await http.post(
+        _rest('wh_submissions'),
+        headers: _h,
+        body: jsonEncode({'grp': _grp, 'submitted_on': _todayIso(), 'payload': payload}),
+      );
+      if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      _snack('Submitted for today');
+      await _loadSubmitted();
+    } catch (e) {
+      _snack('Could not submit: $e');
+    }
+  }
+
+  Future<Uint8List> _buildPdf() async {
+    final List<ShItem> rows = _rows.where((ShItem i) => _hasOrder ? (i.soh.isNotEmpty || i.qty.isNotEmpty) : i.soh.isNotEmpty).toList();
+    final DateTime n = DateTime.now();
+    final List<String> headers = _hasOrder
+        ? ['Code', 'Item', 'Stock on hand', 'Order', 'Unit']
+        : ['Code', 'Item', 'Stock on hand', 'Unit'];
+    final List<List<String>> data = <List<String>>[];
+    String? last;
+    for (final ShItem r in rows) {
+      if (r.section != last) {
+        data.add([_secLabel(r.section), '', '', if (_hasOrder) '', '']);
+        last = r.section;
+      }
+      data.add(_hasOrder
+          ? [r.code, r.name, r.soh, r.qty, r.unit]
+          : [r.code, r.name, r.soh, r.unit]);
+    }
+    final pw.Document doc = pw.Document();
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (pw.Context ctx) => [
+          pw.Text(_titles[_page] ?? '', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 4),
+          pw.Text('Date: ${n.day}/${n.month}/${n.year} (${_todayWeekday()})'),
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(headers: headers, data: data),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  Future<void> _print() async {
+    if (_rows.isEmpty) {
+      _snack('Nothing to print');
+      return;
+    }
+    await Printing.layoutPdf(onLayout: (PdfPageFormat _) => _buildPdf());
+  }
+
+  Future<void> _shareText() async {
+    final List<ShItem> rows = _rows;
+    if (rows.isEmpty) {
+      _snack('Nothing to share');
+      return;
+    }
+    final StringBuffer buf = StringBuffer('*${_titles[_page]}* (${_todayIso()})\n');
     String? last;
     for (final ShItem r in rows) {
       if (r.section != last) {
         buf.writeln('\n*${_secLabel(r.section)}*');
         last = r.section;
       }
-      buf.writeln('- ${r.name}: ${r.qty} ${r.unit}');
+      buf.writeln(_hasOrder
+          ? '${r.code} | ${r.name} | SOH: ${r.soh} | Order: ${r.qty} ${r.unit}'
+          : '${r.code} | ${r.name} | SOH: ${r.soh} ${r.unit}');
     }
     await Share.share(buf.toString());
   }
@@ -283,7 +450,7 @@ class _SharedListPageState extends State<SharedListPage> {
       dense: true,
       title: Text(m.name),
       subtitle: Text(
-        '${m.code.isEmpty ? '' : '${m.code} • '}${_secLabel(m.section)}',
+        '${m.code.isEmpty ? '' : '${m.code} \u2022 '}${_secLabel(m.section)}',
         style: const TextStyle(color: _kMuted, fontSize: 12),
       ),
       trailing: const Icon(Icons.add_circle_outline, color: _kAccent),
@@ -293,108 +460,161 @@ class _SharedListPageState extends State<SharedListPage> {
 
   Widget _itemsTab() {
     final String q = _q.toLowerCase();
-    final List<MItem> all = _itemsForCurrentPage();
+    final List<MItem> all = _itemsForPage();
     if (q.isNotEmpty || _page == 'RL') {
       final List<MItem> hits = all.where((MItem m) => q.isEmpty || m.name.toLowerCase().contains(q)).take(200).toList();
-      return ListView(
-        children: [
-          if (hits.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No items found', style: TextStyle(color: _kMuted))),
-            ),
-          for (final MItem m in hits) _itemTile(m),
-        ],
-      );
+      return ListView(children: [
+        if (hits.isEmpty)
+          const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No items found', style: TextStyle(color: _kMuted)))),
+        for (final MItem m in hits) _itemTile(m),
+      ]);
     }
     final List<String> secs = _groupSections[_page] ?? <String>[];
-    return ListView(
-      children: [
-        for (final String s in secs)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: () => setState(() => _open = _open == s ? null : s),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  color: _kSurface,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${_secLabel(s)}  (${all.where((MItem m) => m.section == s).length})',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
+    return ListView(children: [
+      for (final String s in secs)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _open = _open == s ? null : s),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+                color: _kSurface,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${_secLabel(s)}  (${all.where((MItem m) => m.section == s).length})',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _isOrderDay(s) ? _kAccent : null),
                       ),
-                      Icon(_open == s ? Icons.expand_less : Icons.expand_more),
-                    ],
-                  ),
+                    ),
+                    if (_daysOf(s).isNotEmpty)
+                      Text(_daysOf(s), style: const TextStyle(color: _kMuted, fontSize: 12)),
+                    IconButton(
+                      tooltip: 'Order days',
+                      icon: const Icon(Icons.event_repeat, size: 20),
+                      onPressed: () => _setDays(s),
+                    ),
+                    Icon(_open == s ? Icons.expand_less : Icons.expand_more),
+                  ],
                 ),
               ),
-              if (_open == s)
-                for (final MItem m in all.where((MItem m) => m.section == s)) _itemTile(m),
-              const Divider(height: 1, color: _kBorder),
+            ),
+            if (_open == s) for (final MItem m in all.where((MItem m) => m.section == s)) _itemTile(m),
+            const Divider(height: 1, color: _kBorder),
+          ],
+        ),
+    ]);
+  }
+
+  Widget _orderRow(ShItem it) {
+    return Container(
+      key: ValueKey<String>(it.id),
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: _kSurface, border: Border.all(color: _kBorder), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (it.code.isNotEmpty) Text('${it.code}  ', style: const TextStyle(color: _kMuted, fontSize: 12)),
+              Expanded(child: Text(it.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+              IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline, color: _kMuted), onPressed: () => _delete(it)),
             ],
           ),
-      ],
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  initialValue: it.soh,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Stock on hand', isDense: true, border: OutlineInputBorder()),
+                  onFieldSubmitted: (String v) {
+                    it.soh = v;
+                    _patch(it, soh: v);
+                  },
+                ),
+              ),
+              if (_hasOrder) ...[
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: it.qty,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Order', isDense: true, border: OutlineInputBorder()),
+                    onFieldSubmitted: (String v) {
+                      it.qty = v;
+                      _patch(it, qty: v);
+                    },
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 104,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _units.contains(it.unit) ? it.unit : null,
+                  isDense: true,
+                  decoration: const InputDecoration(labelText: 'Unit', isDense: true, border: OutlineInputBorder()),
+                  items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
+                  onChanged: (String? v) {
+                    if (v == null) return;
+                    setState(() => it.unit = v);
+                    _patch(it, unit: v);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
   Widget _orderTab() {
-    final List<ShItem> rows = _orderRows;
+    final List<ShItem> rows = _rows;
+    final List<Widget> out = <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+        child: Text(
+          '${_titles[_page]}\nDate: ${_todayIso()} (${_todayWeekday()})',
+          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4),
+        ),
+      ),
+    ];
     if (rows.isEmpty) {
-      return const Center(child: Text('No items in the order yet', style: TextStyle(color: _kMuted)));
+      out.add(const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: Text('No items yet. Open Items and tap an item to add it.', style: TextStyle(color: _kMuted))),
+      ));
     }
-    final List<Widget> out = <Widget>[];
     String? last;
     for (final ShItem it in rows) {
       if (it.section != last) {
         out.add(Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
           child: Text(_secLabel(it.section), style: const TextStyle(color: _kAccent, fontWeight: FontWeight.w700)),
         ));
         last = it.section;
       }
-      out.add(Container(
-        key: ValueKey<String>(it.id),
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: _kSurface, border: Border.all(color: _kBorder), borderRadius: BorderRadius.circular(12)),
+      out.add(_orderRow(it));
+    }
+    if (rows.isNotEmpty) {
+      out.add(Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         child: Row(
           children: [
-            Expanded(child: Text(it.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-            SizedBox(
-              width: 70,
-              child: TextFormField(
-                initialValue: it.qty,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Qty', isDense: true, border: OutlineInputBorder()),
-                onFieldSubmitted: (String v) {
-                  it.qty = v;
-                  _patch(it, qty: v);
-                },
+            Expanded(
+              child: Text(
+                _submittedToday ? 'Submitted today' : 'Not submitted today',
+                style: TextStyle(color: _submittedToday ? _kAccent : _kBad),
               ),
             ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 100,
-              child: DropdownButtonFormField<String>(
-                initialValue: _units.contains(it.unit) ? it.unit : null,
-                isDense: true,
-                decoration: const InputDecoration(labelText: 'Unit', isDense: true, border: OutlineInputBorder()),
-                items: [for (final String u in _units) DropdownMenuItem<String>(value: u, child: Text(u))],
-                onChanged: (String? v) {
-                  if (v == null) return;
-                  setState(() => it.unit = v);
-                  _patch(it, unit: v);
-                },
-              ),
-            ),
-            IconButton(
-              tooltip: 'Remove',
-              icon: const Icon(Icons.delete_outline, color: _kMuted),
-              onPressed: () => _delete(it),
+            FilledButton.icon(
+              onPressed: _submitToday,
+              icon: const Icon(Icons.task_alt),
+              label: const Text('Submit today'),
             ),
           ],
         ),
@@ -439,13 +659,8 @@ class _SharedListPageState extends State<SharedListPage> {
     );
   }
 
-  Widget _infoBody(String text) {
-    return Center(child: Text(text, style: const TextStyle(color: _kMuted)));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final bool isGroup = _page == 'CK' || _page == 'WH' || _page == 'RL';
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
@@ -459,8 +674,8 @@ class _SharedListPageState extends State<SharedListPage> {
         ),
         title: Text(_titles[_page] ?? ''),
         actions: [
-          if (isGroup)
-            IconButton(tooltip: 'Share order', icon: const Icon(Icons.share_outlined), onPressed: _share),
+          if (_isGroup) IconButton(tooltip: 'Print', icon: const Icon(Icons.print_outlined), onPressed: _print),
+          if (_isGroup) IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _shareText),
         ],
       ),
       drawer: Drawer(
@@ -484,16 +699,16 @@ class _SharedListPageState extends State<SharedListPage> {
                       _open = null;
                       _q = '';
                       _searchCtrl.clear();
+                      _submittedToday = false;
                     });
+                    _refresh();
                   },
                 ),
             ],
           ),
         ),
       ),
-      body: isGroup
-          ? _groupBody()
-          : _infoBody('Coming soon'),
+      body: _isGroup ? _groupBody() : const Center(child: Text('Coming soon', style: TextStyle(color: _kMuted))),
     );
   }
 }
