@@ -15,6 +15,7 @@ const Color _kBorder = Color(0xFF222636);
 const Color _kMuted = Color(0xFF8A8FA3);
 const Color _kAccent = Color(0xFF36E3C4);
 const Color _kBad = Color(0xFFFF6B6B);
+const Color _kAlarm = Color(0xFFFF3B3B);
 
 const String _sbHost = 'gvoicmokqsewhuvrkigx.supabase.co';
 const String _sbKey = 'sb_publishable_URSism9kAh5hde-DAikIfw_FvwNlUih';
@@ -26,6 +27,7 @@ const Map<String, String> _titles = {
   'CK': 'CK Ordering',
   'WH': 'Warehouse Ordering',
   'RL': 'Daily Running Low Items',
+  '86': '86 Items',
   'INV': 'Invoice',
   'DINV': 'Daily Invoice',
 };
@@ -116,6 +118,23 @@ class MItem {
       );
 }
 
+class Item86 {
+  Item86({required this.id, required this.grp, required this.section, required this.name, required this.code});
+  final String id;
+  final String grp;
+  final String section;
+  final String name;
+  final String code;
+
+  factory Item86.fromJson(Map<String, dynamic> m) => Item86(
+        id: '${m['id']}',
+        grp: '${m['grp'] ?? ''}',
+        section: '${m['section'] ?? ''}',
+        name: '${m['name'] ?? ''}',
+        code: '${m['code'] ?? ''}',
+      );
+}
+
 class _PrintPreviewPage extends StatelessWidget {
   const _PrintPreviewPage({required this.title, required this.builder});
   final String title;
@@ -125,10 +144,7 @@ class _PrintPreviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _kBg,
-      appBar: AppBar(
-        backgroundColor: _kBg,
-        title: Text('Print preview: $title'),
-      ),
+      appBar: AppBar(backgroundColor: _kBg, title: Text('Print preview: $title')),
       body: PdfPreview(
         build: (PdfPageFormat _) => builder(),
         canChangeOrientation: false,
@@ -155,6 +171,7 @@ class _SharedListPageState extends State<SharedListPage> {
   String _q = '';
   List<ShItem> _items = <ShItem>[];
   List<MItem> _master = <MItem>[];
+  List<Item86> _eighty = <Item86>[];
   Map<String, String> _sched = <String, String>{};
   bool _submittedToday = false;
   Timer? _timer;
@@ -185,7 +202,7 @@ class _SharedListPageState extends State<SharedListPage> {
   String get _grp => _page;
 
   Future<void> _refresh() async {
-    await Future.wait([_loadItems(), _loadSchedule(), _loadSubmitted()]);
+    await Future.wait([_loadItems(), _loadSchedule(), _loadSubmitted(), _load86()]);
   }
 
   Future<void> _loadMaster() async {
@@ -238,11 +255,55 @@ class _SharedListPageState extends State<SharedListPage> {
     } catch (_) {}
   }
 
+  Future<void> _load86() async {
+    try {
+      final http.Response res = await http.get(
+        _rest('wh_86', {'select': '*', 'marked_on': 'eq.${_todayIso()}', 'order': 'name.asc'}),
+        headers: _h,
+      );
+      if (res.statusCode != 200) return;
+      final List<dynamic> list = jsonDecode(res.body) as List<dynamic>;
+      if (mounted) setState(() => _eighty = list.map((e) => Item86.fromJson(Map<String, dynamic>.from(e as Map))).toList());
+    } catch (_) {}
+  }
+
+  // Marks an order item as 86 for today.
+  Future<void> _mark86(ShItem it) async {
+    if (_eighty.any((Item86 x) => x.name == it.name && x.section == it.section && x.grp == it.grp)) {
+      _snack('Already 86 today');
+      return;
+    }
+    try {
+      final http.Response res = await http.post(
+        _rest('wh_86'),
+        headers: _h,
+        body: jsonEncode({'grp': it.grp, 'section': it.section, 'name': it.name, 'code': it.code, 'marked_on': _todayIso()}),
+      );
+      if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      _snack('Marked 86');
+      await _load86();
+    } catch (e) {
+      _snack('Could not mark 86: $e');
+    }
+  }
+
+  // Opens an 86 item again: it is removed from today's 86 list.
+  Future<void> _open86(Item86 x) async {
+    setState(() => _eighty.removeWhere((Item86 e) => e.id == x.id));
+    try {
+      final http.Response res = await http.delete(_rest('wh_86', {'id': 'eq.${x.id}'}), headers: _h);
+      if (res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      _snack('Opened: ${x.name}');
+    } catch (e) {
+      _snack('Could not open: $e');
+      await _load86();
+    }
+  }
+
   String _daysOf(String section) => _sched['$_grp|$section'] ?? '';
 
   bool _isOrderDay(String section) => _daysOf(section).split(',').contains(_todayWeekday());
 
-  // First section in this group whose order day is today (opened automatically).
   String? _todaySection(List<String> secs) {
     for (final String s in secs) {
       if (_isOrderDay(s)) return s;
@@ -549,18 +610,34 @@ class _SharedListPageState extends State<SharedListPage> {
   }
 
   Widget _orderRow(ShItem it) {
+    final bool is86 = _eighty.any((Item86 x) => x.name == it.name && x.section == it.section && x.grp == it.grp);
     return Container(
       key: ValueKey<String>(it.id),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(color: _kSurface, border: Border.all(color: _kBorder), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: is86 ? const Color(0xFF2A0B0B) : _kSurface,
+        border: Border.all(color: is86 ? _kAlarm : _kBorder, width: is86 ? 2 : 1),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               if (it.code.isNotEmpty) Text('${it.code}  ', style: const TextStyle(color: _kMuted, fontSize: 12)),
-              Expanded(child: Text(it.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+              Expanded(
+                child: Text(
+                  it.name,
+                  style: TextStyle(fontWeight: FontWeight.w600, color: is86 ? _kAlarm : null),
+                ),
+              ),
+              if (is86) const Text('86', style: TextStyle(color: _kAlarm, fontWeight: FontWeight.w900)),
+              IconButton(
+                tooltip: 'Mark 86 today',
+                icon: const Icon(Icons.block, color: _kAlarm),
+                onPressed: is86 ? null : () => _mark86(it),
+              ),
               IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline, color: _kMuted), onPressed: () => _delete(it)),
             ],
           ),
@@ -700,8 +777,65 @@ class _SharedListPageState extends State<SharedListPage> {
     );
   }
 
+  // 86 page: today's 86 items in red. Opening an item removes it from the list.
+  Widget _eightySixBody() {
+    if (_eighty.isEmpty) {
+      return const Center(child: Text('No 86 items today', style: TextStyle(color: _kMuted)));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Date: ${_todayIso()} (${_todayWeekday()})', style: const TextStyle(color: _kMuted)),
+        ),
+        for (final Item86 x in _eighty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A0B0B),
+              border: Border.all(color: _kAlarm, width: 2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.block, color: _kAlarm),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(x.name, style: const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800)),
+                      Text(
+                        '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${_titles[x.grp] ?? x.grp} \u2022 ${_secLabel(x.section)}',
+                        style: const TextStyle(color: _kMuted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _kAccent, foregroundColor: _kBg),
+                  onPressed: () => _open86(x),
+                  child: const Text('Open'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Widget body;
+    if (_isGroup) {
+      body = _groupBody();
+    } else if (_page == '86') {
+      body = _eightySixBody();
+    } else {
+      body = const Center(child: Text('Coming soon', style: TextStyle(color: _kMuted)));
+    }
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
@@ -728,11 +862,15 @@ class _SharedListPageState extends State<SharedListPage> {
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Text('Menu', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ),
-              for (final String k in ['CK', 'WH', 'RL', 'INV', 'DINV'])
+              for (final String k in ['CK', 'WH', 'RL', '86', 'INV', 'DINV'])
                 ListTile(
                   selected: _page == k,
-                  selectedColor: _kAccent,
-                  title: Text(_titles[k] ?? k),
+                  selectedColor: k == '86' ? _kAlarm : _kAccent,
+                  leading: k == '86' ? const Icon(Icons.block, color: _kAlarm) : null,
+                  title: Text(
+                    _titles[k] ?? k,
+                    style: k == '86' ? const TextStyle(color: _kAlarm, fontWeight: FontWeight.w800) : null,
+                  ),
                   onTap: () {
                     Navigator.pop(context);
                     setState(() {
@@ -749,7 +887,7 @@ class _SharedListPageState extends State<SharedListPage> {
           ),
         ),
       ),
-      body: _isGroup ? _groupBody() : const Center(child: Text('Coming soon', style: TextStyle(color: _kMuted))),
+      body: body,
     );
   }
 }
