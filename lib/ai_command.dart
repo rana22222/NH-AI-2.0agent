@@ -89,7 +89,7 @@ class _AiCommandPageState extends State<AiCommandPage> {
       if (m.name.toLowerCase() == n) return m;
     }
     for (final _Master m in master) {
-      if (m.name.toLowerCase().contains(n) && n.length >= 3) return m;
+      if (n.length >= 3 && m.name.toLowerCase().contains(n)) return m;
     }
     return null;
   }
@@ -108,7 +108,7 @@ class _AiCommandPageState extends State<AiCommandPage> {
       final List<_Master> master = await _loadMaster();
       final String catalog = master.map((_Master m) => '${m.sectionNo}|${m.brand}|${m.name}|${m.code}|${m.unit}').join('\n');
       final String prompt =
-          'You are the order assistant of an restaurant warehouse app. The user gives an instruction in Bengali or English. '
+          'You are the order assistant of a restaurant warehouse app. The user gives an instruction in Bengali or English. '
           'Convert it into actions. Allowed action types:\n'
           '- {"type":"add","list":"RL|CK|WH","name":...,"soh":"stock on hand or empty","qty":"order qty or empty","unit":"Piece|Kg|Gram|Liter|Ml|Packet|Roll|Bottle"}\n'
           '- {"type":"mark86","name":...}  (item unavailable today)\n'
@@ -168,12 +168,13 @@ class _AiCommandPageState extends State<AiCommandPage> {
       _say('Not found in item list: $name');
       return;
     }
-    final String list = '${a['list'] ?? ''}'.isEmpty ? 'CK' : '${a['list']}';
+    final String rawList = '${a['list'] ?? ''}'.trim().toUpperCase();
+    final String list = rawList.isEmpty ? 'CK' : rawList;
     try {
       switch (type) {
         case 'add':
-          await _addToList(list.toUpperCase() == 'RL' ? 'RL' : list.toUpperCase(), m, '${a['soh'] ?? ''}', '${a['qty'] ?? ''}', '${a['unit'] ?? ''}');
-          _say('Added to ${list.toUpperCase()}: ${m.name}');
+          await _addToList(list, m, '${a['soh'] ?? ''}', '${a['qty'] ?? ''}', '${a['unit'] ?? ''}');
+          _say('Added to $list: ${m.name}');
           break;
         case 'mark86':
           await _mark86(m);
@@ -184,11 +185,11 @@ class _AiCommandPageState extends State<AiCommandPage> {
           _say('Opened (not 86 any more): ${m.name}');
           break;
         case 'set_soh':
-          await _patchList(list.toUpperCase(), m.name, soh: '${a['soh'] ?? ''}');
+          await _patchList(list, m.name, soh: '${a['soh'] ?? ''}');
           _say('Stock on hand set: ${m.name} = ${a['soh']}');
           break;
         case 'set_qty':
-          await _patchList(list.toUpperCase(), m.name, qty: '${a['qty'] ?? ''}');
+          await _patchList(list, m.name, qty: '${a['qty'] ?? ''}');
           _say('Order qty set: ${m.name} = ${a['qty']}');
           break;
         default:
@@ -294,7 +295,7 @@ class _AiCommandPageState extends State<AiCommandPage> {
     await _speech.listen(
       listenFor: const Duration(seconds: 20),
       pauseFor: const Duration(seconds: 3),
-      onResult: (stt.SpeechRecognitionResult r) {
+      onResult: (r) {
         if (!r.finalResult) return;
         setState(() => _listening = false);
         _run(r.recognizedWords);
@@ -326,7 +327,6 @@ class _AiCommandPageState extends State<AiCommandPage> {
             child: _log.isEmpty
                 ? const Center(child: Text('Type or speak an instruction', style: TextStyle(color: _kMuted)))
                 : ListView.builder(
-                    reverse: false,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     itemCount: _log.length,
                     itemBuilder: (BuildContext c, int i) {
@@ -338,7 +338,7 @@ class _AiCommandPageState extends State<AiCommandPage> {
                         child: Text(
                           line,
                           style: TextStyle(
-                            color: isErr ? _kAlarm : (isMark ? _kAlarm : (line.startsWith('>') ? _kAccent : null)),
+                            color: isErr || isMark ? _kAlarm : (line.startsWith('>') ? _kAccent : null),
                             fontWeight: line.startsWith('>') ? FontWeight.w700 : FontWeight.w400,
                           ),
                         ),
