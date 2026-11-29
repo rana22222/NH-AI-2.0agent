@@ -17,12 +17,12 @@ void main() {
   runApp(const NhAiAgentApp());
 }
 
-const Color kBg = Color(0xFF07080D);
-const Color kSurface = Color(0xFF13151E);
-const Color kBorder = Color(0xFF222636);
-const Color kMuted = Color(0xFF8A8FA3);
-const Color kAccentA = Color(0xFF7C8CFF);
-const Color kAccentB = Color(0xFF36E3C4);
+const Color kBg = Color(0xFF070B18);
+const Color kSurface = Color(0xFF111A2B);
+const Color kBorder = Color(0xFF263650);
+const Color kMuted = Color(0xFF9AAAC2);
+const Color kAccentA = Color(0xFF8B7CFF);
+const Color kAccentB = Color(0xFF42E8D4);
 const Color kWarn = Color(0xFFFFB547);
 
 class NhAiAgentApp extends StatelessWidget {
@@ -36,8 +36,23 @@ class NhAiAgentApp extends StatelessWidget {
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: kBg,
-        colorScheme: const ColorScheme.dark(primary: kAccentA, secondary: kAccentB),
+        colorScheme: const ColorScheme.dark(primary: kAccentA, secondary: kAccentB, surface: kSurface),
         useMaterial3: true,
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF0B1221),
+          indicatorColor: Color(0x338B7CFF),
+          labelTextStyle: const MaterialStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: kSurface,
+          hintStyle: const TextStyle(color: kMuted),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: const BorderSide(color: kBorder)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: const BorderSide(color: kBorder)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: const BorderSide(color: kAccentA, width: 1.4)),
+        ),
+        snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: kSurface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
       ),
       home: const AgentHome(),
     );
@@ -437,18 +452,26 @@ class _AgentHomeState extends State<AgentHome> {
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 46,
+            height: 46,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [kAccentA, kAccentB]),
-              borderRadius: BorderRadius.circular(12),
+              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kAccentA, kAccentB]),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [BoxShadow(color: kAccentA.withOpacity(0.28), blurRadius: 20, offset: const Offset(0, 6))],
             ),
-            child: const Text('N', style: TextStyle(color: kBg, fontWeight: FontWeight.w700)),
+            child: const Text('NH', style: TextStyle(color: Color(0xFF07101B), fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -1)),
           ),
           const SizedBox(width: 12),
           const Expanded(
-            child: Text('NHAI Agent', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('NH AI 2.0', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
+                SizedBox(height: 2),
+                Text('FUTURE VISION  •  AI AGENT', style: TextStyle(fontSize: 9, color: kMuted, letterSpacing: 1.5, fontWeight: FontWeight.w700)),
+              ],
+            ),
           ),
           if (count > 0)
             Container(
@@ -542,6 +565,38 @@ class _AgentHomeState extends State<AgentHome> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF25275A), Color(0xFF142B43), Color(0xFF102A32)]),
+            border: Border.all(color: kAccentA.withOpacity(0.35)),
+            boxShadow: [BoxShadow(color: kAccentA.withOpacity(0.12), blurRadius: 28, offset: const Offset(0, 10))],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Container(width: 8, height: 8, decoration: const BoxDecoration(color: kAccentB, shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                const Text('YOUR AI COMPANION', style: TextStyle(fontSize: 10, color: kAccentB, letterSpacing: 1.7, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                const Icon(Icons.auto_awesome_rounded, color: Color(0xFFD8D4FF), size: 20),
+              ]),
+              const SizedBox(height: 18),
+              const Text('চিন্তা থেকে কাজ—\nসব এক জায়গায়।', style: TextStyle(fontSize: 25, height: 1.22, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+              const SizedBox(height: 8),
+              const Text('NH AI 2.0 is ready to assist you.', style: TextStyle(color: Color(0xFFC0CBE0), fontSize: 12)),
+              const SizedBox(height: 18),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                _heroBadge(Icons.mic_rounded, 'VOICE'),
+                _heroBadge(Icons.visibility_rounded, 'VISION'),
+                _heroBadge(Icons.bolt_rounded, 'SMART AI'),
+              ]),
+            ],
+          ),
+        ),
         _label('অপেক্ষমাণ অনুমোদন'),
         if (_pending.isEmpty) _empty('কোনো অপেক্ষমাণ অনুমোদন নেই') else ..._pending.map(_planCard),
         _label('সাম্প্রতিক'),
@@ -556,6 +611,22 @@ class _AgentHomeState extends State<AgentHome> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _heroBadge(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: Colors.white.withOpacity(0.12)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 13, color: const Color(0xFFD8D4FF)),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 9, letterSpacing: 0.7, fontWeight: FontWeight.w800)),
+      ]),
     );
   }
 
