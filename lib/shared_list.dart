@@ -69,6 +69,18 @@ String _todayIso() {
 
 String _todayWeekday() => _weekdays[DateTime.now().weekday - 1];
 
+String _format86Timestamp(DateTime value) {
+  final DateTime t = value.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(t.day)}/${two(t.month)}/${t.year} ${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+}
+
+String _format86Elapsed(Duration value) {
+  final Duration d = value.isNegative ? Duration.zero : value;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.inDays}d ${two(d.inHours % 24)}h ${two(d.inMinutes % 60)}m ${two(d.inSeconds % 60)}s';
+}
+
 Map<String, String> get _h => {
       'apikey': _sbKey,
       'Content-Type': 'application/json',
@@ -132,13 +144,14 @@ class MItem {
 }
 
 class Item86 {
-  Item86({required this.id, required this.grp, required this.brand, required this.name, required this.code, required this.sectionNo});
+  Item86({required this.id, required this.grp, required this.brand, required this.name, required this.code, required this.sectionNo, required this.markedAt});
   final String id;
   final String grp;
   final String brand;
   final String name;
   final String code;
   final int sectionNo;
+  final DateTime? markedAt;
 
   factory Item86.fromJson(Map<String, dynamic> m) => Item86(
         id: '${m['id']}',
@@ -147,6 +160,7 @@ class Item86 {
         name: '${m['name'] ?? ''}',
         code: '${m['code'] ?? ''}',
         sectionNo: _int(m['section_no']),
+        markedAt: DateTime.tryParse('${m['created_at'] ?? ''}'),
       );
 }
 
@@ -190,6 +204,7 @@ class _SharedListPageState extends State<SharedListPage> {
   Map<String, String> _sched = <String, String>{};
   bool _submittedToday = false;
   Timer? _timer;
+  Timer? _clockTimer;
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
@@ -198,11 +213,15 @@ class _SharedListPageState extends State<SharedListPage> {
     _loadMaster();
     _refresh();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _page == '86' && _eighty.isNotEmpty) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _clockTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -874,6 +893,19 @@ class _SharedListPageState extends State<SharedListPage> {
                                   Text(
                                     '${x.code.isEmpty ? '' : '${x.code} \u2022 '}${x.brand}',
                                     style: const TextStyle(color: _kMuted, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    x.markedAt == null
+                                        ? '86 time: unavailable'
+                                        : '86 since: ${_format86Timestamp(x.markedAt!)}',
+                                    style: const TextStyle(color: _kMuted, fontSize: 11),
+                                  ),
+                                  Text(
+                                    x.markedAt == null
+                                        ? 'Elapsed: unavailable'
+                                        : 'Elapsed: ${_format86Elapsed(DateTime.now().difference(x.markedAt!.toLocal()))}',
+                                    style: const TextStyle(color: _kAccent, fontSize: 12, fontWeight: FontWeight.w700),
                                   ),
                                 ],
                               ),
