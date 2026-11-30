@@ -645,7 +645,7 @@ class _SharedListPageState extends State<SharedListPage> {
                     Expanded(
                       child: Text(
                         '${_sectionLabel[s]}  (${all.where((MItem m) => m.sectionNo == s).length})',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: _isOrderDay(s) ? _kAccent : null),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _isOrderDay(s) ? _kAccent : const Color(0xFFF4F6FC)),
                       ),
                     ),
                     if (_daysOf(s).isNotEmpty)
@@ -700,7 +700,7 @@ class _SharedListPageState extends State<SharedListPage> {
             children: [
               if (it.code.isNotEmpty) Text('${it.code}  ', style: const TextStyle(color: _kMuted, fontSize: 12)),
               Expanded(
-                child: Text(it.name, style: TextStyle(fontWeight: FontWeight.w600, color: is86 ? _kAlarm : null)),
+                child: Text(it.name, style: TextStyle(fontWeight: FontWeight.w600, color: is86 ? _kAlarm : const Color(0xFFF4F6FC))),
               ),
               if (is86) const Text('86', style: TextStyle(color: _kAlarm, fontWeight: FontWeight.w900)),
               IconButton(
@@ -767,7 +767,7 @@ class _SharedListPageState extends State<SharedListPage> {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
         child: Text(
           '${_titles[_page]}\nDate: ${_todayIso()} (${_todayWeekday()})',
-          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4),
+          style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4, color: Color(0xFFF4F6FC)),
         ),
       ),
     ];
@@ -935,7 +935,44 @@ class _SharedListPageState extends State<SharedListPage> {
     } else {
       body = const Center(child: Text('Coming soon', style: TextStyle(color: _kMuted)));
     }
-    return Scaffold(
+    return Theme(
+      data: Theme.of(context).copyWith(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: _kBg,
+        colorScheme: const ColorScheme.dark(
+          primary: _kAccent,
+          secondary: _kAccent,
+          surface: _kSurface,
+          onSurface: Color(0xFFF4F6FC),
+          onPrimary: _kBg,
+        ),
+        textTheme: Theme.of(context).textTheme.apply(
+          bodyColor: const Color(0xFFF4F6FC),
+          displayColor: const Color(0xFFF4F6FC),
+        ),
+        primaryTextTheme: Theme.of(context).primaryTextTheme.apply(
+          bodyColor: Colors.white,
+          displayColor: Colors.white,
+        ),
+        iconTheme: const IconThemeData(color: Color(0xFFE8ECF5)),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: _kBg,
+          foregroundColor: Colors.white,
+          titleTextStyle: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600),
+          iconTheme: IconThemeData(color: Colors.white),
+        ),
+        inputDecorationTheme: const InputDecorationTheme(
+          labelStyle: TextStyle(color: Color(0xFFD5DAE7)),
+          floatingLabelStyle: TextStyle(color: _kAccent),
+          hintStyle: TextStyle(color: Color(0xFFB0B7C8)),
+        ),
+        tabBarTheme: const TabBarThemeData(
+          labelColor: Colors.white,
+          unselectedLabelColor: Color(0xFFB0B7C8),
+          indicatorColor: _kAccent,
+        ),
+      ),
+      child: Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
         backgroundColor: _kBg,
@@ -996,6 +1033,7 @@ class _SharedListPageState extends State<SharedListPage> {
         ),
       ),
       body: body,
+      ),
     );
   }
 }
