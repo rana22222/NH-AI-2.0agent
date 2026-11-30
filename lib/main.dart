@@ -19,13 +19,14 @@ void main() {
   runApp(const NhAiAgentApp());
 }
 
-const Color kBg = Color(0xFF07080D);
-const Color kSurface = Color(0xFF13151E);
-const Color kBorder = Color(0xFF222636);
-const Color kMuted = Color(0xFF8A8FA3);
-const Color kAccentA = Color(0xFF7C8CFF);
-const Color kAccentB = Color(0xFF36E3C4);
-const Color kWarn = Color(0xFFFFB547);
+const Color kBg = Color(0xFFF5F7FB);
+const Color kSurface = Color(0xFFFFFFFF);
+const Color kBorder = Color(0xFFE6EBF2);
+const Color kMuted = Color(0xFF718096);
+const Color kAccentA = Color(0xFF315CEB);
+const Color kAccentB = Color(0xFF17B897);
+const Color kWarn = Color(0xFFE89A28);
+const Color kInk = Color(0xFF17243A);
 
 class NhAiAgentApp extends StatelessWidget {
   const NhAiAgentApp({super.key});
@@ -33,12 +34,16 @@ class NhAiAgentApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NHAI Agent',
+      title: 'NH AI 2.0',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         scaffoldBackgroundColor: kBg,
-        colorScheme: const ColorScheme.dark(primary: kAccentA, secondary: kAccentB),
+        colorScheme: const ColorScheme.light(primary: kAccentA, secondary: kAccentB, surface: kSurface),
+        appBarTheme: const AppBarTheme(backgroundColor: kBg, foregroundColor: kInk, elevation: 0),
+        cardTheme: CardThemeData(color: kSurface, elevation: 0, surfaceTintColor: Colors.transparent),
+        navigationBarTheme: NavigationBarThemeData(backgroundColor: kSurface, indicatorColor: kAccentA.withValues(alpha: 0.10), labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+        textTheme: ThemeData.light().textTheme.apply(bodyColor: kInk, displayColor: kInk),
         useMaterial3: true,
       ),
       home: const AgentHome(),
@@ -343,6 +348,7 @@ class _AgentHomeState extends State<AgentHome> {
     return Scaffold(
       body: body,
       bottomNavigationBar: NavigationBar(
+        elevation: 8,
         selectedIndex: _tab,
         onDestinationSelected: (int i) => setState(() => _tab = i),
         destinations: const [
@@ -372,29 +378,40 @@ class _AgentHomeState extends State<AgentHome> {
   Widget _header() {
     final int count = _pending.length;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
+            width: 46, height: 46,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [kAccentA, kAccentB]),
-              borderRadius: BorderRadius.circular(12),
+              gradient: const LinearGradient(colors: [kAccentA, kAccentB], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(15),
+              boxShadow: [BoxShadow(color: kAccentA.withValues(alpha: .18), blurRadius: 16, offset: const Offset(0, 6))],
             ),
-            child: const Text('N', style: TextStyle(color: kBg, fontWeight: FontWeight.w700)),
+            child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 25),
           ),
           const SizedBox(width: 12),
-          const Expanded(
-            child: Text('NHAI Agent', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          const Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('NH AI 2.0', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -.4)),
+              SizedBox(height: 2),
+              Text('SMART OPERATIONS ASSISTANT', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: kMuted, letterSpacing: 1.15)),
+            ],
+          )),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(color: const Color(0xFFEAF8F3), borderRadius: BorderRadius.circular(30)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 7, height: 7, decoration: const BoxDecoration(color: kAccentB, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              const Text('ACTIVE', style: TextStyle(color: Color(0xFF138A70), fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: .5)),
+            ]),
           ),
-          if (count > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(color: kWarn, borderRadius: BorderRadius.circular(999)),
-              child: Text('$count', style: const TextStyle(color: kBg, fontWeight: FontWeight.w700)),
-            ),
+          if (count > 0) ...[
+            const SizedBox(width: 8),
+            Container(padding: const EdgeInsets.all(8), decoration: const BoxDecoration(color: Color(0xFFFFF3DF), shape: BoxShape.circle), child: Text('$count', style: const TextStyle(color: Color(0xFFB7791F), fontWeight: FontWeight.w800, fontSize: 12))),
+          ],
         ],
       ),
     );
@@ -478,31 +495,84 @@ class _AgentHomeState extends State<AgentHome> {
 
   Widget _buildHome() {
     final List<Plan> recent = _plans.take(3).toList();
+    final int completed = _plans.where((Plan p) => p.state == 'done').length;
+    final int waiting = _pending.length;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
       children: [
-        _label('Needs attention'),
-        if (_pending.isEmpty)
-          _empty('Nothing waiting')
-        else
-          ..._pending.map(_planCard),
-        _label('Recent'),
-        if (recent.isEmpty)
-          _empty('No commands yet')
-        else
-          ...recent.map(_planCard),
-        _label('Quick actions'),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
+        Container(
+          padding: const EdgeInsets.all(21),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1C3156), Color(0xFF294E82), Color(0xFF247E83)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(25),
+            boxShadow: [BoxShadow(color: const Color(0xFF244A75).withValues(alpha: .18), blurRadius: 22, offset: const Offset(0, 10))],
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .13), borderRadius: BorderRadius.circular(30)), child: const Text('YOUR WORKSPACE', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.4))),
+            const SizedBox(height: 15),
+            const Text('Everything under\none smart workspace.', style: TextStyle(color: Colors.white, fontSize: 24, height: 1.16, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+            const SizedBox(height: 9),
+            Text('Manage operations, team schedules and daily tasks with NH AI.', style: TextStyle(color: Colors.white.withValues(alpha: .78), fontSize: 12, height: 1.5)),
+            const SizedBox(height: 19),
+            Row(children: [
+              _heroMetric('TOTAL TASKS', '${_plans.length}'),
+              const SizedBox(width: 24),
+              _heroMetric('COMPLETED', '$completed'),
+              const SizedBox(width: 24),
+              _heroMetric('WAITING', '$waiting'),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: 22),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Quick access', style: TextStyle(fontSize: 17, color: kInk, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+          Text('DAILY TOOLS', style: TextStyle(fontSize: 9, color: kMuted, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+        ]),
+        const SizedBox(height: 12),
+        GridView.count(
+          crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 11, mainAxisSpacing: 11, childAspectRatio: 1.62,
           children: [
-            for (final String c in ['Open Orders', 'Show today roster', 'Mark an item 86'])
-              ActionChip(label: Text(c), onPressed: () => _submit(c)),
+            _quickTile(Icons.inventory_2_rounded, 'Orders & 86', 'Stock and item updates', const Color(0xFFEAF0FF), const Color(0xFF315CEB), () => setState(() => _tab = 1)),
+            _quickTile(Icons.calendar_month_rounded, 'Team roster', 'Weekly duty schedule', const Color(0xFFE7F8F3), const Color(0xFF159B7D), () => setState(() => _tab = 2)),
+            _quickTile(Icons.auto_awesome_rounded, 'AI assistant', 'Ask and manage tasks', const Color(0xFFF0EBFF), const Color(0xFF7655D9), () => setState(() => _tab = 3)),
+            _quickTile(Icons.document_scanner_rounded, 'Smart tools', 'Scan and manage files', const Color(0xFFFFF3E4), const Color(0xFFD58A27), () => setState(() => _tab = 4)),
           ],
         ),
+        const SizedBox(height: 22),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Needs attention', style: TextStyle(fontSize: 17, color: kInk, fontWeight: FontWeight.w800)),
+          if (waiting > 0) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: const Color(0xFFFFF3DF), borderRadius: BorderRadius.circular(20)), child: Text('$waiting pending', style: const TextStyle(color: Color(0xFFB7791F), fontSize: 10, fontWeight: FontWeight.w800))),
+        ]),
+        const SizedBox(height: 8),
+        if (_pending.isEmpty) _empty('You are all caught up. No pending approvals.') else ..._pending.map(_planCard),
+        const SizedBox(height: 12),
+        const Text('Recent activity', style: TextStyle(fontSize: 17, color: kInk, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        if (recent.isEmpty) _empty('Your recent activity will appear here.') else ...recent.map(_planCard),
       ],
     );
   }
+
+  Widget _heroMetric(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(value, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+    const SizedBox(height: 2),
+    Text(label, style: TextStyle(color: Colors.white.withValues(alpha: .68), fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: .8)),
+  ]);
+
+  Widget _quickTile(IconData icon, String title, String subtitle, Color tint, Color accent, VoidCallback onTap) => Material(
+    color: kSurface, borderRadius: BorderRadius.circular(19),
+    child: InkWell(borderRadius: BorderRadius.circular(19), onTap: onTap, child: Container(
+      padding: const EdgeInsets.all(13), decoration: BoxDecoration(borderRadius: BorderRadius.circular(19), border: Border.all(color: kBorder)),
+      child: Row(children: [
+        Container(width: 39, height: 39, decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: accent, size: 21)),
+        const SizedBox(width: 10), Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kInk, fontWeight: FontWeight.w800, fontSize: 12)),
+          const SizedBox(height: 4), Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kMuted, fontSize: 9, height: 1.3)),
+        ])),
+      ]),
+    )),
+  );
 
   Widget _planCard(Plan plan) {
     final bool pending = plan.state == 'pending';
@@ -520,8 +590,9 @@ class _AgentHomeState extends State<AgentHome> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: kSurface,
-        border: Border.all(color: pending ? kWarn : kBorder),
+        border: Border.all(color: pending ? const Color(0xFFF2D6A5) : kBorder),
         borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: const Color(0xFF23395B).withValues(alpha: .035), blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
